@@ -9,6 +9,8 @@ ENV NLTK_DATA /app/nltk_data
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip -r requirements.txt
 
+RUN python -m nltk.downloader -d /app/nltk_data punkt
+
 COPY . .
 
 EXPOSE 8080
