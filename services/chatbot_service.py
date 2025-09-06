@@ -1,0 +1,47 @@
+import os
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+
+from utils.config import settings
+from utils.logger import logger
+
+try:
+    os.environ["GOOGLE_API_KEY"] = settings.GEMINI_API_KEY
+
+    llm = ChatGoogleGenerativeAI(model="gemini-1.5-flash-latest", temperature=0.7)
+
+    prompt_template = ChatPromptTemplate.from_messages(
+        [
+            ("system", "You are a helpful legal AI assistant. Answer the user's question clearly and concisely."),
+            ("human", "{user_input}"),
+        ]
+    )
+
+    output_parser = StrOutputParser()
+
+    chain = prompt_template | llm | output_parser
+
+    logger.info("LangChain chatbot components initialized successfully with Gemini.")
+
+except Exception as e:
+    logger.error(f"Failed to initialize LangChain components for chatbot: {e}")
+    chain = None
+
+
+async def get_chatbot_response(prompt: str) -> str:
+    
+    if not chain:
+        logger.error("General chatbot chain is not initialized.")
+        return "Error: The chatbot service is not configured correctly."
+
+    try:
+        logger.info(f"Invoking general chat chain for prompt: '{prompt[:50]}...'")
+
+        response = await chain.ainvoke({"user_input": prompt})
+
+        return response
+
+    except Exception as e:
+        logger.error(f"An error occurred while invoking the LangChain chat chain: {e}")
+        return "Sorry, I encountered an error while processing your request."
