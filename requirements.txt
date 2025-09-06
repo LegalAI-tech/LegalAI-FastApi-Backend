@@ -1,0 +1,33 @@
+# Core Web Framework
+fastapi
+uvicorn[standard]      
+
+# RAG & AI Frameworks
+# LangChain is our primary orchestrator for AI logic.
+langchain
+langchain-google-genai 
+
+# LlamaIndex is used for the data ingestion pipeline (loading, splitting, embedding).
+llama-index
+llama-index-embeddings-gemini      # For using Gemini embedding models with LlamaIndex
+llama-index-vector-stores-chroma   # For integrating ChromaDB with LlamaIndex
+
+# Vector Database
+chromadb               # The self-hosted vector database for our RAG index
+
+# Document Loading
+pypdf                  # Required by LlamaIndex to load and parse PDF files
+
+# External Services & API Clients
+httpx                  # Async HTTP client for calling the external classifier
+huggingface-hub        # For uploading and managing files in HF Hub (our free storage)
+
+# Translation
+argostranslate         # Self-hosted translation library
+
+# Document Generation
+Jinja2                 # Templating engine
+
+# Utilities
+pydantic-settings      # For loading configuration from environment variables
+python-multipart       # Required by FastAPI for file uploads
