@@ -6,6 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE 1
 ENV PYTHONUNBUFFERED 1
 ENV NLTK_DATA /app/nltk_data
 ENV ARGOS_HOME /app/argos_translate
+ENV HOME=/app
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip -r requirements.txt
