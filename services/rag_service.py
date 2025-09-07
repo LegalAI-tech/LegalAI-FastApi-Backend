@@ -103,9 +103,45 @@ class RAGService:
             logger.error(f"Failed to re-index from Hub: {e}", exc_info=True)
 
     async def ingest_document(self, storage_url: str, filename: str) -> str:
-        # This function remains correct
-        if not self.initialized: raise RuntimeError("RAG Pipeline not initialized.")
-        # ... (rest of the function is the same) ...
+        """Processes and indexes a document from a URL using the LlamaIndex pipeline."""
+        if not self.initialized:
+            raise RuntimeError("RAG Ingestion Pipeline is not initialized.")
+        
+        document_id = str(uuid.uuid4())
+        logger.info(f"Ingesting '{filename}'. Assigned ID: {document_id}")
+        
+        headers = {"Authorization": f"Bearer {settings.HF_WRITE_TOKEN}"}
+        
+        async with httpx.AsyncClient() as client:
+            r = await client.get(storage_url, headers=headers, follow_redirects=True, timeout=120.0)
+            r.raise_for_status()
+            content = r.content
+            
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=Path(filename).suffix) as tmp:
+                tmp.write(content)
+                tmp_path = tmp.name
+
+            # --- FINAL FIX: Run the blocking I/O in a separate thread ---
+            def load_docs(path):
+                return SimpleDirectoryReader(input_files=[path]).load_data()
+
+            # This prevents the file read from blocking the main async event loop
+            documents = await asyncio.to_thread(load_docs, tmp_path)
+            # --- END FIX ---
+
+            for doc in documents:
+                doc.metadata["document_id"] = document_id
+                doc.metadata["file_name"] = filename
+            
+            await self.pipeline.arun(documents=documents, show_progress=False)
+            logger.info(f"Successfully ingested document_id: {document_id}")
+            return document_id
+            
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                os.remove(tmp_path)
 
     async def answer_query(self, prompt: str, document_id: str) -> dict:
         if not self.initialized: return {"answer": "Error: RAG service not initialized.", "sources": ""}
