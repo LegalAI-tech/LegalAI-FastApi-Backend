@@ -4,15 +4,15 @@ WORKDIR /app
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
-ENV NLTK_DATA=/app/nltk_data
-ENV ARGOS_HOME=/app/argos_translate
+ENV NLTK_DATA=/tmp/nltk_data
+ENV ARGOS_HOME=/tmp/argos_translate
 ENV HOME=/tmp
 
 COPY requirements.txt .
 
 RUN apt-get update && apt-get install -y patchelf && \
     pip install --no-cache-dir --upgrade pip -r requirements.txt && \
-    python -m nltk.downloader -d /app/nltk_data punkt stopwords && \
+    python -m nltk.downloader -d /tmp/nltk_data punkt stopwords && \
     find / -name "libctranslate2-*.so*" -exec patchelf --clear-execstack {} \; || true
 
 COPY . .
