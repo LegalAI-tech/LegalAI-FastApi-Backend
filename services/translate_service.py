@@ -9,7 +9,7 @@ _INSTALLED_LANGUAGES = {}
 def _install_package_if_needed(from_code: str, to_code: str, available_packages: list, installed_codes: set):
     """A helper function to find and install a single language package if not already present."""
     if (from_code, to_code) in installed_codes:
-        return # Skip if already installed
+        return
 
     package_to_install = next(
         filter(
@@ -36,7 +36,6 @@ def startup_install_languages():
     try:
         argostranslate.package.update_package_index()
         available_packages = argostranslate.package.get_available_packages()
-        logger.info(f"Available translation packages: {available_packages}")
         installed_packages = argostranslate.package.get_installed_packages()
         installed_codes = {(p.from_code, p.to_code) for p in installed_packages}
 
@@ -66,16 +65,23 @@ def translate_text(text: str, source_lang: str, target_lang: str) -> str:
     target_language = _INSTALLED_LANGUAGES.get(target_lang)
     english_language = _INSTALLED_LANGUAGES.get('en')
 
-    if not source_language or not target_language or not english_language:
+    if not source_language or not target_language:
         unsupported = [code for code in [source_lang, target_lang] if code not in _INSTALLED_LANGUAGES]
         return f"Error: Translation failed. Unsupported language codes: {unsupported}"
 
     try:
+        # --- FIX: Use the correct top-level argostranslate.translate.translate function ---
         if source_lang == 'en' or target_lang == 'en':
-            return source_language.translate(text, target_language)
+            logger.info(f"Performing direct translation: {source_lang} -> {target_lang}")
+            return argostranslate.translate.translate(text, source_language, target_language)
         else:
-            text_in_english = source_language.translate(text, english_language)
-            return english_language.translate(text_in_english, target_language)
+            if not english_language: return "Error: English bridge language not available for two-hop translation."
+            logger.info(f"Performing two-hop translation via English: {source_lang} -> en -> {target_lang}")
+            # Step A: Translate from source language to English
+            text_in_english = argostranslate.translate.translate(text, source_language, english_language)
+            # Step B: Translate from English to target language
+            return argostranslate.translate.translate(text_in_english, english_language, target_language)
+            
     except Exception as e:
         logger.error(f"An error occurred during translation: {e}", exc_info=True)
         return "Error: Could not translate the text."

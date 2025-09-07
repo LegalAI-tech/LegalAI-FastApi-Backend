@@ -2,7 +2,6 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape, TemplateNot
 from pathlib import Path
 import typing as t
 
-# LangChain components for the auto-generation feature
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
@@ -26,7 +25,7 @@ except Exception as e:
 
 # LangChain Setup for Auto-Generation
 try:
-    llm = ChatGoogleGenerativeAI(model="gemini-pro", google_api_key=settings.GEMINI_API_KEY)
+    llm = ChatGoogleGenerativeAI(model="gemini-2.0-flash-latest", google_api_key=settings.GEMINI_API_KEY)
     
     summarization_prompt = ChatPromptTemplate.from_messages([
         ("system", "You are an expert legal assistant. Your task is to write a concise, professional legal summary based on the facts provided."),

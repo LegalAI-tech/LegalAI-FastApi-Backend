@@ -39,11 +39,10 @@ app = FastAPI(
 # --- Middleware Configuration ---
 # Configure CORS to allow requests from your frontend.
 # In production, you should restrict origins to your specific frontend domain.
-origins = ["*"]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"], 
     allow_headers=["*"], 

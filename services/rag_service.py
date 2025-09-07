@@ -3,15 +3,20 @@ import uuid
 import tempfile
 import traceback
 from pathlib import Path
+
 import httpx
 import chromadb
 
+# LangChain for orchestration and conversation
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+from langchain.chains import MapReduceDocumentsChain, ReduceDocumentsChain
+from langchain.chains.llm import LLMChain
+from langchain.chains.combine_documents.stuff import StuffDocumentsChain
 
 # LlamaIndex for the data pipeline (ingestion and retrieval)
-from llama_index.core import VectorStoreIndex, SimpleDirectoryReader
+from llama_index.core import VectorStoreIndex, SimpleDirectoryReader, Document
 from llama_index.vector_stores.chroma import ChromaVectorStore
 from llama_index.embeddings.gemini import GeminiEmbedding
 from llama_index.core.node_parser import SentenceSplitter
@@ -25,46 +30,45 @@ from utils.logger import logger
 class RAGService:
     """
     A comprehensive service for all Retrieval-Augmented Generation tasks.
-    Handles document ingestion, indexing, and context-aware querying.
+    Uses a fast model for queries and a powerful model for analysis.
     """
     def __init__(self):
-        self.llm = None
+        # Attributes for two different LLMs
+        self.flash_llm = None  # For fast RAG Q&A
+        self.pro_llm = None    # For deep analysis & suggestions
         self.embed_model = None
         self.pipeline = None
         self.vector_store = None
-        self.index = None  
+        self.index = None
         self.initialized = False
         logger.info("RAGService instantiated. Call initialize() to load models.")
 
     def initialize(self):
-        """
-        Initializes all AI components and database connections.
-        This method is designed to be called once at application startup.
-        """
         if self.initialized:
             return
 
         try:
             logger.info("Initializing RAGService components...")
-
             os.environ["GOOGLE_API_KEY"] = settings.GEMINI_API_KEY
 
-            self.llm = ChatGoogleGenerativeAI(model="gemini-1.5-flash-latest", temperature=0.3)
+            # Initialize both the Flash and Pro models
+            self.flash_llm = ChatGoogleGenerativeAI(model="gemini-2.0-flash-latest", temperature=0.3)
+            self.pro_llm = ChatGoogleGenerativeAI(model="gemini-2.5-pro-latest", temperature=0.4)
+            logger.info("Initialized Gemini 2.0 Flash (for queries) and 2.5 Pro (for analysis).")
+            
             self.embed_model = GeminiEmbedding(model_name="models/text-embedding-004")
 
-            # ChromaDB Vector Store Setup
-            chroma_persist_dir = "/tmp/chroma_db"
+            # Use the persistent /data directory for ChromaDB
+            chroma_persist_dir = "/data/chroma_db"
             Path(chroma_persist_dir).mkdir(parents=True, exist_ok=True)
             db = chromadb.PersistentClient(path=chroma_persist_dir)
             chroma_collection = db.get_or_create_collection("legal_documents")
             self.vector_store = ChromaVectorStore(chroma_collection=chroma_collection)
 
-            # --- PERFORMANCE: Create the main index object once ---
             self.index = VectorStoreIndex.from_vector_store(
                 self.vector_store, embed_model=self.embed_model
             )
 
-            # LlamaIndex Ingestion Pipeline
             self.pipeline = IngestionPipeline(
                 transformations=[
                     SentenceSplitter(chunk_size=1024, chunk_overlap=100),
@@ -73,118 +77,103 @@ class RAGService:
                 vector_store=self.vector_store,
             )
             self.initialized = True
-            logger.info("RAGService initialized successfully.")
+            logger.info(f"RAGService initialized successfully. DB at: {chroma_persist_dir}")
 
         except Exception as e:
             logger.error(f"FATAL: Failed to initialize RAG service components: {e}\n{traceback.format_exc()}")
 
     async def ingest_document(self, storage_url: str, filename: str) -> str:
-        """Processes and indexes a document from a URL using the LlamaIndex pipeline."""
-        if not self.initialized:
-            raise RuntimeError("RAG Ingestion Pipeline is not initialized.")
-        
+        if not self.initialized: raise RuntimeError("RAG Pipeline not initialized.")
         document_id = str(uuid.uuid4())
-        logger.info(f"Starting ingestion for '{filename}'. Assigned ID: {document_id}")
+        logger.info(f"Ingesting '{filename}'. Assigned ID: {document_id}")
         
+        # Add Authorization header to download from private repo
         headers = {"Authorization": f"Bearer {settings.HF_WRITE_TOKEN}"}
-
-        async with httpx.AsyncClient() as client:
-            response = await client.get(storage_url, headers=headers, follow_redirects=True, timeout=120.0)
-            response.raise_for_status()
-            content = response.content
         
+        async with httpx.AsyncClient() as client:
+            r = await client.get(storage_url, headers=headers, follow_redirects=True, timeout=120.0)
+            r.raise_for_status()
+            content = r.content
+            
         tmp_path = None
         try:
             with tempfile.NamedTemporaryFile(delete=False, suffix=Path(filename).suffix) as tmp:
                 tmp.write(content)
                 tmp_path = tmp.name
-
-            documents = SimpleDirectoryReader(input_files=[tmp_path]).load_data()
-            for doc in documents:
-                doc.metadata["document_id"] = document_id
-                doc.metadata["file_name"] = filename
-            
-            await self.pipeline.arun(documents=documents, show_progress=False)
+            docs = SimpleDirectoryReader(input_files=[tmp_path]).load_data()
+            for doc in docs: doc.metadata.update({"document_id": document_id, "file_name": filename})
+            await self.pipeline.arun(documents=docs, show_progress=False)
             logger.info(f"Successfully ingested document_id: {document_id}")
             return document_id
         finally:
-            if tmp_path and os.path.exists(tmp_path):
-                os.remove(tmp_path) # Clean up the temporary file
+            if tmp_path and os.path.exists(tmp_path): os.remove(tmp_path)
 
     async def answer_query(self, prompt: str, document_id: str) -> dict:
-        """Answers a question based on a specific, previously indexed document."""
-        if not self.initialized:
-            return {"answer": "Error: RAG query service is not initialized.", "sources": ""}
-
+        if not self.initialized: return {"answer": "Error: RAG service not initialized.", "sources": ""}
         try:
-            logger.info(f"Querying document '{document_id}' with prompt: '{prompt[:50]}...'")
-            
             retriever = self.index.as_retriever(
                 filters=MetadataFilters(filters=[ExactMatchFilter(key="document_id", value=document_id)]),
                 similarity_top_k=5
             )
-            retrieved_nodes = await retriever.aretrieve(prompt)
-
-            if not retrieved_nodes:
-                return {"answer": "I could not find relevant information in the document to answer your question.", "sources": ""}
+            nodes = await retriever.aretrieve(prompt)
+            if not nodes: return {"answer": "No relevant information found for this question.", "sources": ""}
             
-            context_str = "\n\n".join([node.get_content() for node in retrieved_nodes])
-            sources_str = "\n---\n".join([f"Source (Page {node.metadata.get('page_label', 'N/A')}):\n{node.get_content()}" for node in retrieved_nodes])
+            ctx = "\n\n".join([n.get_content() for n in nodes])
+            src = "\n---\n".join([f"Source (Page {n.metadata.get('page_label', 'N/A')}):\n{n.get_content()}" for n in nodes])
             
-            qa_prompt_template = ChatPromptTemplate.from_messages([
-                ("system", (
-                    "You are a professional legal assistant. Your task is to answer the user's question based *only* on the provided context from a legal document.\n"
-                    "Do not use any outside knowledge. If the context does not contain the answer, state that clearly.\n"
-                    "Here is the relevant context:\n\n"
-                    "--- CONTEXT ---\n{context}\n--- END CONTEXT ---"
-                )),
-                ("human", "Question: {question}"),
-            ])
+            p = ChatPromptTemplate.from_messages([("system", "You are a legal assistant. Answer based *only* on the provided context.\n\n--- CONTEXT ---\n{context}\n--- END CONTEXT ---"), ("human", "Question: {question}")])
             
-            qa_chain = qa_prompt_template | self.llm | StrOutputParser()
-            final_answer = await qa_chain.ainvoke({"context": context_str, "question": prompt})
-            return {"answer": final_answer, "sources": sources_str}
+            # Use the fast Flash model for queries
+            qa_chain = p | self.flash_llm | StrOutputParser()
+            
+            ans = await qa_chain.ainvoke({"context": ctx, "question": prompt})
+            return {"answer": ans, "sources": src}
         except Exception as e:
-            logger.error(f"Error during RAG query for doc {document_id}: {e}\n{traceback.format_exc()}")
-            return {"answer": "An internal error occurred while processing your query.", "sources": ""}
+            logger.error(f"Error during RAG query: {e}\n{traceback.format_exc()}")
+            return {"answer": "An internal error occurred.", "sources": ""}
 
     async def get_suggestions_for_document(self, document_id: str) -> str:
-        """Generates a high-level analysis and procedural suggestions for a document."""
-        if not self.initialized:
-            return "Error: Analysis service is not initialized."
-
+        if not self.initialized: return "Error: Analysis service not initialized."
         try:
-            logger.info(f"Starting full-document analysis for document_id: {document_id}")
+            logger.info(f"Starting analysis with Pro model for document_id: {document_id}")
             
             retriever = self.index.as_retriever(
                 filters=MetadataFilters(filters=[ExactMatchFilter(key="document_id", value=document_id)]),
-                similarity_top_k=1000 # Retrieve a large number of nodes to get the full context
+                similarity_top_k=1000
             )
-            all_nodes = await retriever.aretrieve(" ") 
-            
-            if not all_nodes:
-                return "Error: Could not retrieve any content for the specified document ID."
+            nodes = await retriever.aretrieve(" ")
+            docs = [Document(page_content=n.get_content(), metadata=n.metadata) for n in nodes]
+            if not docs: return "Error: Could not retrieve document content."
 
-            full_text = "\n\n".join([node.get_content() for node in all_nodes])
-            
-            suggestion_prompt_template = ChatPromptTemplate.from_template(
-                "You are 'Nyay Mitra', an expert legal AI assistant from India, designed to help paralegals and law students. "
-                "Your role is to analyze a legal document and provide helpful, neutral, and procedural suggestions.\n\n"
+            # MAP step: Uses the powerful Pro model
+            map_prompt = ChatPromptTemplate.from_template("Summarize key points from this text chunk:\n\n{page_content}")
+            map_chain = LLMChain(llm=self.pro_llm, prompt=map_prompt)
+
+            # REDUCE step: Also uses the powerful Pro model with the full prompt
+            reduce_prompt = ChatPromptTemplate.from_template(
+                "You are 'Nyay Mitra', an expert legal AI assistant. The following is a set of summaries from a legal document. "
+                "Combine them into a final, coherent report. Follow all instructions carefully.\n\n"
                 "**CRITICAL INSTRUCTIONS:**\n"
-                "1. **DO NOT PROVIDE LEGAL ADVICE.** Do not suggest what the user *should* do, predict outcomes, or interpret the law for their specific situation.\n"
-                "2. Your output must be structured into three sections with markdown headings: '### Document Summary', '### Potential Missing Information', and '### Possible Procedural Next Steps'.\n"
-                "3. Under 'Possible Procedural Next Steps,' only list common, standard legal procedures. Do not recommend one over the other.\n"
-                "4. Start your entire response with the disclaimer: '**Disclaimer:** I am an AI assistant and cannot provide legal advice. This analysis is for informational purposes only. Please consult with a qualified legal professional.'\n\n"
-                "Here is the full text of the document to analyze:\n\n"
-                "--- DOCUMENT TEXT ---\n{document_text}\n--- END DOCUMENT TEXT ---"
+                "1. **DO NOT PROVIDE LEGAL ADVICE.** Do not suggest actions or predict outcomes.\n"
+                "2. Structure output into '### Document Summary', '### Potential Missing Information', and '### Possible Procedural Next Steps'.\n"
+                "3. Start with the mandatory disclaimer: '**Disclaimer:** I am an AI assistant and cannot provide legal advice...'\n\n"
+                "Here are the summaries:\n{page_content}\n--- END SUMMARIES ---"
+            )
+            reduce_chain = LLMChain(llm=self.pro_llm, prompt=reduce_prompt)
+            
+            combine_documents_chain = StuffDocumentsChain(llm_chain=reduce_chain, document_variable_name="page_content")
+            
+            map_reduce_chain = ReduceDocumentsChain(
+                combine_documents_chain=combine_documents_chain,
+                collapse_documents_chain=combine_documents_chain,
+                token_max=8000,
             )
             
-            suggestion_chain = suggestion_prompt_template | self.llm | StrOutputParser()
-            analysis = await suggestion_chain.ainvoke({"document_text": full_text})
+            analysis = await map_reduce_chain.arun(docs)
             return analysis
         except Exception as e:
-            logger.error(f"Error during suggestion generation for doc {document_id}: {e}\n{traceback.format_exc()}")
-            return "An internal error occurred while analyzing the document."
+            logger.error(f"Error during suggestion generation: {e}\n{traceback.format_exc()}")
+            return "An internal error occurred."
 
+# Create a single, reusable instance of the service
 rag_service = RAGService()
-
