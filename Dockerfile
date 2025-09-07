@@ -19,7 +19,8 @@ RUN apt-get update && apt-get install -y patchelf && \
     pip install --no-cache-dir --upgrade pip -r requirements.txt && \
     python -m nltk.downloader -d /tmp/nltk_data punkt stopwords && \
     find / -name "libctranslate2-*.so*" -exec patchelf --clear-execstack {} \; || true && \
-    mkdir -p /tmp/hf_cache
+    mkdir -p /tmp/hf_cache && \
+    chmod -R 777 /tmp/hf_cache
 
 COPY . .
 
