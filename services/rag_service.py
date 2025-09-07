@@ -85,9 +85,11 @@ class RAGService:
         
         document_id = str(uuid.uuid4())
         logger.info(f"Starting ingestion for '{filename}'. Assigned ID: {document_id}")
+        
+        headers = {"Authorization": f"Bearer {settings.HF_WRITE_TOKEN}"}
 
         async with httpx.AsyncClient() as client:
-            response = await client.get(storage_url, follow_redirects=True, timeout=120.0)
+            response = await client.get(storage_url, headers=headers, follow_redirects=True, timeout=120.0)
             response.raise_for_status()
             content = response.content
         
