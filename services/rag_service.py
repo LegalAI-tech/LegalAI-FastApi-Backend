@@ -97,47 +97,51 @@ class RAGService:
             logger.info(f"RAGService core initialized successfully. DB at: {chroma_persist_dir}")
             
             # Start background re-indexing (non-blocking)
-            self._start_background_reindexing()
+            # self._start_background_reindexing()
+            
+            # Add this instead to disable background re-indexing:
+            logger.info("Background re-indexing disabled due to HF Spaces filesystem restrictions")
+            self.reindexing_complete = True
             
         except Exception as e:
             logger.error(f"FATAL: Failed to initialize RAG service: {e}\n{traceback.format_exc()}")
 
-    def _start_background_reindexing(self):
-        """Start background re-indexing task without blocking initialization."""
-        if self.background_task is None or self.background_task.done():
-            self.background_task = asyncio.create_task(self._background_reindex_from_hub())
-            logger.info("Started background re-indexing task")
+    # def _start_background_reindexing(self):
+    #     """Start background re-indexing task without blocking initialization."""
+    #     if self.background_task is None or self.background_task.done():
+    #         self.background_task = asyncio.create_task(self._background_reindex_from_hub())
+    #         logger.info("Started background re-indexing task")
 
-    async def _background_reindex_from_hub(self):
-        """Background task to re-index documents from HF Hub after startup."""
-        try:
-            self.reindexing_in_progress = True
-            logger.info("🔄 Background re-indexing started...")
+    # async def _background_reindex_from_hub(self):
+    #     """Background task to re-index documents from HF Hub after startup."""
+    #     try:
+    #         self.reindexing_in_progress = True
+    #         logger.info("🔄 Background re-indexing started...")
             
-            await asyncio.sleep(2)  # Small delay to let system settle
-            await self._reindex_from_hub_with_retry()
+    #         await asyncio.sleep(2)  # Small delay to let system settle
+    #         await self._reindex_from_hub_with_retry()
             
-            self.reindexing_complete = True
-            self.reindexing_in_progress = False
-            logger.info("✅ Background re-indexing completed successfully")
+    #         self.reindexing_complete = True
+    #         self.reindexing_in_progress = False
+    #         logger.info("✅ Background re-indexing completed successfully")
             
-        except Exception as e:
-            self.reindexing_in_progress = False
-            logger.error(f"❌ Background re-indexing failed: {e}", exc_info=True)
+    #     except Exception as e:
+    #         self.reindexing_in_progress = False
+    #         logger.error(f"❌ Background re-indexing failed: {e}", exc_info=True)
 
-    async def _reindex_from_hub_with_retry(self, max_retries: int = 3):
-        """Re-index with retry logic for network resilience."""
-        for attempt in range(max_retries):
-            try:
-                await self._reindex_from_hub()
-                return  # Success
-            except Exception as e:
-                wait_time = 2 ** attempt  # Exponential backoff
-                logger.warning(f"Re-indexing attempt {attempt + 1} failed: {e}. Retrying in {wait_time}s...")
-                if attempt < max_retries - 1:
-                    await asyncio.sleep(wait_time)
-                else:
-                    raise  # Final attempt failed
+    # async def _reindex_from_hub_with_retry(self, max_retries: int = 3):
+    #     """Re-index with retry logic for network resilience."""
+    #     for attempt in range(max_retries):
+    #         try:
+    #             await self._reindex_from_hub()
+    #             return  # Success
+    #         except Exception as e:
+    #             wait_time = 2 ** attempt  # Exponential backoff
+    #             logger.warning(f"Re-indexing attempt {attempt + 1} failed: {e}. Retrying in {wait_time}s...")
+    #             if attempt < max_retries - 1:
+    #                 await asyncio.sleep(wait_time)
+    #             else:
+    #                 raise  # Final attempt failed
 
     def _is_meta_query(self, query: str) -> bool:
         """Detect if query is asking for document overview/summary."""
