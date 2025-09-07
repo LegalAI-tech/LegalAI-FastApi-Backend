@@ -58,12 +58,6 @@ class RAGService:
             os.environ["ANONYMIZED_TELEMETRY"] = "False"  # ChromaDB telemetry
             os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"  # HuggingFace telemetry
             
-            # FIX: Set HuggingFace cache to writable directory
-            hf_cache_dir = "/tmp/hf_cache"
-            os.makedirs(hf_cache_dir, exist_ok=True)
-            os.environ["HF_HOME"] = hf_cache_dir
-            os.environ["HUGGINGFACE_HUB_CACHE"] = hf_cache_dir
-            
             # Initialize LLMs and embedding model
             self.flash_llm = ChatGoogleGenerativeAI(
                 model="gemini-2.0-flash-latest", 
