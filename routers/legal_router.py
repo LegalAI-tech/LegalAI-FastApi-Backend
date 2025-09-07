@@ -77,7 +77,7 @@ async def handle_document_upload(file: UploadFile = File(...)):
     # Call RAG Indexer 
     try:
         logger.info("Calling RAG indexing service...")
-        document_id = await rag_service.ingest_document(storage_url)
+        document_id = await rag_service.ingest_document(storage_url, file.filename)
         results["rag_status"] = {"success": True, "result": {"document_id": document_id}}
         logger.info("RAG indexing service succeeded.")
     except Exception as e:

@@ -36,8 +36,7 @@ def startup_install_languages():
     try:
         argostranslate.package.update_package_index()
         available_packages = argostranslate.package.get_available_packages()
-        
-        # --- FIX: Correctly check for pre-existing packages ---
+        logger.info(f"Available translation packages: {available_packages}")
         installed_packages = argostranslate.package.get_installed_packages()
         installed_codes = {(p.from_code, p.to_code) for p in installed_packages}
 

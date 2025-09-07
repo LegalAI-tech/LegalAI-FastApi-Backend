@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     HF_WRITE_TOKEN: str   
     HF_STORAGE_REPO: str = "legal-doc-storage" 
 
-    SUPPORTED_LANGUAGES: str = "en,hi,bn,ur,mr,ta,te,es,fr,de"
+    SUPPORTED_LANGUAGES: str = "en,hi,bn,ur,fr"
 
     class Config:
         case_sensitive = True
