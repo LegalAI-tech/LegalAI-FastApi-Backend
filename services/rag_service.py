@@ -60,7 +60,7 @@ class RAGService:
         logger.info("Checking for documents to re-index from Hugging Face Hub...")
         try:
             from huggingface_hub import HfApi
-            api = HfApi()
+            api = HfApi(token=settings.HF_WRITE_TOKEN)
             repo_id = f"{settings.HF_USERNAME}/{settings.HF_STORAGE_REPO}"
             
             # --- FIX: Manually filter files as path_in_repo is not supported ---

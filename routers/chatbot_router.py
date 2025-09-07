@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from services.chatbot_service import get_chatbot_response
-from services import rag_service 
+from services.rag_service import rag_service
 from utils.logger import logger
 
 router = APIRouter()
