@@ -28,6 +28,10 @@ class RagChatResponse(BaseModel):
     total_chunks: Optional[int] = Field(None, description="Total number of chunks available for this document.")
     query_time: Optional[float] = Field(None, description="Time taken to process the query in seconds.")
 
+class RagBatchChatRequest(BaseModel):
+    document_id: str = Field(..., description="The unique ID of the document to query against.")
+    prompts: list[str] = Field(..., min_items=1, max_items=5, description="List of questions (max 5).")
+
 # System Status Models
 class IndexingStatusResponse(BaseModel):
     initialized: bool = Field(..., description="Whether the RAG service is initialized.")
@@ -164,13 +168,10 @@ async def get_rag_status():
     summary="Ask multiple questions about a document",
     description="Process multiple questions about the same document efficiently."
 )
-async def handle_rag_batch_chat(
-    document_id: str = Field(..., description="The unique ID of the document to query against."),
-    prompts: list[str] = Field(..., min_items=1, max_items=5, description="List of questions (max 5).")
-):
+async def handle_rag_batch_chat(request: RagBatchChatRequest):
     """Handle multiple RAG queries for the same document efficiently."""
     
-    logger.info(f"Received batch RAG request for doc '{document_id}' with {len(prompts)} questions")
+    logger.info(f"Received batch RAG request for doc '{request.document_id}' with {len(request.prompts)} questions")
     
     if not rag_service.initialized:
         raise HTTPException(
@@ -181,27 +182,29 @@ async def handle_rag_batch_chat(
     try:
         results = []
         
-        for i, prompt in enumerate(prompts, 1):
+        for i, prompt in enumerate(request.prompts, 1):
             if not prompt.strip():
                 continue
                 
-            logger.info(f"Processing batch question {i}/{len(prompts)}")
+            logger.info(f"Processing batch question {i}/{len(request.prompts)}")
             
             result = await rag_service.answer_query(
                 prompt=prompt.strip(),
-                document_id=document_id
+                document_id=request.document_id
             )
             
             results.append({
                 "question": prompt.strip(),
                 "answer": result.get("answer", ""),
+                "sources": result.get("sources", ""),
                 "status": result.get("status", "unknown"),
                 "chunks_used": result.get("chunks_used"),
+                "total_chunks": result.get("total_chunks"),
                 "query_time": result.get("query_time")
             })
         
         return {
-            "document_id": document_id,
+            "document_id": request.document_id,
             "total_questions": len(results),
             "results": results
         }
@@ -212,8 +215,7 @@ async def handle_rag_batch_chat(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An internal error occurred during batch processing."
         )
-
-
+        
 @router.get(
     "/chat/rag/document/{document_id}/info",
     tags=["RAG", "Documents"],
