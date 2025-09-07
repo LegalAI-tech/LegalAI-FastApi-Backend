@@ -26,7 +26,6 @@ from llama_index.core.vector_stores import ExactMatchFilter, MetadataFilters
 from utils.config import settings
 from utils.logger import logger
 
-
 class RAGService:
     """
     A comprehensive service for all Retrieval-Augmented Generation tasks.
@@ -58,8 +57,8 @@ class RAGService:
             
             self.embed_model = GeminiEmbedding(model_name="models/text-embedding-004")
 
-            # Use the persistent /data directory for ChromaDB
-            chroma_persist_dir = "/data/chroma_db"
+            # Use the persistent /app directory for ChromaDB
+            chroma_persist_dir = "/app/chroma_db"
             Path(chroma_persist_dir).mkdir(parents=True, exist_ok=True)
             db = chromadb.PersistentClient(path=chroma_persist_dir)
             chroma_collection = db.get_or_create_collection("legal_documents")
