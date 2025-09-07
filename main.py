@@ -7,12 +7,6 @@ from routers import chatbot_router, translate_router, docgen_router, legal_route
 from services.translate_service import startup_install_languages
 from services.rag_service import rag_service
 from utils.logger import logger
-
-# FIX: Set HuggingFace cache to writable directory
-hf_cache_dir = "/tmp/hf_cache"
-os.makedirs(hf_cache_dir, exist_ok=True)
-os.environ["HF_HOME"] = hf_cache_dir
-os.environ["HUGGINGFACE_HUB_CACHE"] = hf_cache_dir
             
 @asynccontextmanager
 async def lifespan(app: FastAPI):
