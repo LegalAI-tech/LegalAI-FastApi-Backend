@@ -1,0 +1,79 @@
+[ADVOCATE'S LETTERHEAD]
+
+
+
+Date: {{ date }}
+
+Ref. No.: {{ reference_number }}
+
+
+
+To,
+
+{{ recipient_name }}
+
+{{ recipient_address.line1 }}
+
+{{ recipient_address.city }}, {{ recipient_address.state }} - {{ recipient_address.pincode }}
+
+
+
+**Subject: LEGAL NOTICE FOR {{ subject_matter | upper }}**
+
+
+
+Sir/Madam,
+
+
+
+Under the instructions from and on behalf of my client, **{{ client_name }}**, son/daughter of {{ client_parentage }}, residing at {{ client_address }}, I do hereby serve upon you the following Legal Notice:
+
+
+
+1. That my client is a law-abiding citizen of India and is engaged in the business of [Client's Business/Profession].
+
+
+
+2. That you, the noticee, approached my client for [State the transaction or relationship, e.g., 'the purchase of goods', 'a loan agreement', etc.].
+
+
+
+3. That the following events transpired:
+
+    {{ case_facts }}
+
+
+
+4. That despite repeated requests and reminders, you have failed to fulfill your obligations. My client states that your actions constitute a breach of the agreement between the parties.
+
+
+
+5. I, therefore, through this Legal Notice, call upon you to comply with the following demands within a period of {{ resolution_period_days }} days from the receipt of this notice:
+
+    {% for demand in demands %}
+
+    - {{ demand }}
+
+    {% endfor %}
+
+
+
+6. That should you fail to comply with the aforesaid demands within the stipulated time, my client shall be constrained to initiate appropriate civil and/or criminal proceedings against you in a court of competent jurisdiction at your risk, cost, and consequence.
+
+
+
+A copy of this notice is retained in my office for record and further action.
+
+
+
+Yours faithfully,
+
+
+
+
+
+_________________________
+
+({{ advocate_name }})
+
+Advocate

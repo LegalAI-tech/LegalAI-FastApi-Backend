@@ -3,13 +3,9 @@ import uuid
 import tempfile
 import traceback
 from pathlib import Path
-
-# NLTK is no longer imported here as its model is pre-loaded in the Docker image.
-
 import httpx
 import chromadb
 
-# LangChain for orchestration and conversation
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
@@ -36,7 +32,7 @@ class RAGService:
         self.embed_model = None
         self.pipeline = None
         self.vector_store = None
-        self.index = None  # Will hold the main index object for reuse
+        self.index = None  
         self.initialized = False
         logger.info("RAGService instantiated. Call initialize() to load models.")
 
@@ -57,8 +53,8 @@ class RAGService:
             self.embed_model = GeminiEmbedding(model_name="models/text-embedding-004")
 
             # ChromaDB Vector Store Setup
-            chroma_persist_dir = "./tmp/chroma_db"
-            Path(chroma_persist_dir).mkdir(exist_ok=True)
+            chroma_persist_dir = "/tmp/chroma_db"
+            Path(chroma_persist_dir).mkdir(parents=True, exist_ok=True)
             db = chromadb.PersistentClient(path=chroma_persist_dir)
             chroma_collection = db.get_or_create_collection("legal_documents")
             self.vector_store = ChromaVectorStore(chroma_collection=chroma_collection)
@@ -162,7 +158,7 @@ class RAGService:
                 filters=MetadataFilters(filters=[ExactMatchFilter(key="document_id", value=document_id)]),
                 similarity_top_k=1000 # Retrieve a large number of nodes to get the full context
             )
-            all_nodes = await retriever.aretrieve(" ") # A generic query to trigger retrieval
+            all_nodes = await retriever.aretrieve(" ") 
             
             if not all_nodes:
                 return "Error: Could not retrieve any content for the specified document ID."
@@ -188,6 +184,5 @@ class RAGService:
             logger.error(f"Error during suggestion generation for doc {document_id}: {e}\n{traceback.format_exc()}")
             return "An internal error occurred while analyzing the document."
 
-# Create a single, reusable instance of the service for the application
 rag_service = RAGService()
 

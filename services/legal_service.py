@@ -5,7 +5,7 @@ import traceback
 from utils.config import settings
 from utils.logger import logger
 
-client = httpx.AsyncClient(timeout=60.0) # Set a longer timeout for potentially slow models
+client = httpx.AsyncClient(timeout=60.0) 
 
 async def classify_document_with_hf(file_content: bytes, filename: str) -> t.Dict[str, t.Any]:
     """
