@@ -19,8 +19,8 @@ async def lifespan(app: FastAPI):
     startup_install_languages()
     
     # 2. Initialize the RAG Service
-    rag_service.initialize()
-    
+    await rag_service.initialize()
+
     logger.info("All services initialized. Application is ready.")
     
     yield
