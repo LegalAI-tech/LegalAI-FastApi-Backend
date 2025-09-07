@@ -51,16 +51,13 @@ class RAGService:
         try:
             logger.info("Initializing RAGService components...")
 
-            # The NLTK download is now handled in the Dockerfile.
-            # No download logic is needed here.
-
             os.environ["GOOGLE_API_KEY"] = settings.GEMINI_API_KEY
 
             self.llm = ChatGoogleGenerativeAI(model="gemini-1.5-flash-latest", temperature=0.3)
             self.embed_model = GeminiEmbedding(model_name="models/text-embedding-004")
 
             # ChromaDB Vector Store Setup
-            chroma_persist_dir = "./chroma_db"
+            chroma_persist_dir = "./tmp/chroma_db"
             Path(chroma_persist_dir).mkdir(exist_ok=True)
             db = chromadb.PersistentClient(path=chroma_persist_dir)
             chroma_collection = db.get_or_create_collection("legal_documents")
