@@ -41,7 +41,7 @@ class RAGService:
             self.pro_llm = ChatGoogleGenerativeAI(model="gemini-2.5-pro-latest", temperature=0.4)
             self.embed_model = GeminiEmbedding(model_name="models/text-embedding-004")
             
-            chroma_persist_dir = "/app/chroma_db"
+            chroma_persist_dir = "/tmp/chroma_db"
             Path(chroma_persist_dir).mkdir(parents=True, exist_ok=True)
             db = chromadb.PersistentClient(path=chroma_persist_dir)
             chroma_collection = db.get_or_create_collection("legal_documents")
