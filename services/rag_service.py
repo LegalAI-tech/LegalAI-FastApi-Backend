@@ -19,12 +19,11 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain.chains import MapReduceDocumentsChain, ReduceDocumentsChain
 from langchain.chains.llm import LLMChain
 from langchain.chains.combine_documents.stuff import StuffDocumentsChain
+from langchain.text_splitter import RecursiveCharacterTextSplitter
 
 from llama_index.core import VectorStoreIndex, SimpleDirectoryReader, Document
 from llama_index.vector_stores.chroma import ChromaVectorStore
 from llama_index.embeddings.gemini import GeminiEmbedding
-from llama_index.core.node_parser import SentenceSplitter
-from llama_index.core.ingestion import IngestionPipeline
 from llama_index.core.vector_stores import ExactMatchFilter, MetadataFilters, VectorStoreQuery
 
 from utils.config import settings
@@ -32,7 +31,8 @@ from utils.logger import logger
 
 class RAGService:
     def __init__(self):
-        self.flash_llm, self.pro_llm, self.embed_model, self.pipeline, self.vector_store, self.index = [None] * 6
+        self.flash_llm, self.pro_llm, self.embed_model, self.vector_store, self.index = [None] * 5
+        self.chroma_collection = None  # Direct access to ChromaDB collection
         self.initialized = False
         self.reindexing_in_progress = False
         self.reindexing_complete = False
@@ -58,36 +58,36 @@ class RAGService:
             os.environ["ANONYMIZED_TELEMETRY"] = "False"  # ChromaDB telemetry
             os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"  # HuggingFace telemetry
             
-            # ADD: ChromaDB telemetry fix
+            # ChromaDB telemetry fix
             os.environ["CHROMA_CLIENT_AUTH_PROVIDER"] = ""
             os.environ["CHROMA_SERVER_AUTH_PROVIDER"] = ""
             
-            logger.info("🔍 DEBUG: Environment variables set")
+            logger.info("DEBUG: Environment variables set")
             
             # Initialize LLMs and embedding model
-            logger.info("🔍 DEBUG: Initializing LLMs...")
+            logger.info("DEBUG: Initializing LLMs...")
             self.flash_llm = ChatGoogleGenerativeAI(
                 model="gemini-2.0-flash-latest", 
                 temperature=0.3,
-                max_tokens=2048  # Conservative token limit
+                max_tokens=2048
             )
             self.pro_llm = ChatGoogleGenerativeAI(
                 model="gemini-2.5-pro-latest", 
                 temperature=0.4,
-                max_tokens=3072  # Slightly higher for analysis
+                max_tokens=3072
             )
-            logger.info("🔍 DEBUG: LLMs initialized successfully")
+            logger.info("DEBUG: LLMs initialized successfully")
             
-            logger.info("🔍 DEBUG: Initializing embedding model...")
+            logger.info("DEBUG: Initializing embedding model...")
             self.embed_model = GeminiEmbedding(model_name="models/text-embedding-004")
-            logger.info("🔍 DEBUG: Embedding model initialized successfully")
+            logger.info("DEBUG: Embedding model initialized successfully")
             
             # Setup ChromaDB in /tmp (ephemeral)
             chroma_persist_dir = "/tmp/chroma_db"
             Path(chroma_persist_dir).mkdir(parents=True, exist_ok=True)
-            logger.info(f"🔍 DEBUG: ChromaDB directory created: {chroma_persist_dir}")
+            logger.info(f"DEBUG: ChromaDB directory created: {chroma_persist_dir}")
             
-            # Updated ChromaDB client creation with settings
+            # ChromaDB client creation with settings
             try:
                 db = chromadb.PersistentClient(
                     path=chroma_persist_dir,
@@ -96,88 +96,38 @@ class RAGService:
                         allow_reset=True
                     )
                 )
-                logger.info("🔍 DEBUG: ChromaDB client created with settings")
+                logger.info("DEBUG: ChromaDB client created with settings")
             except Exception as e:
-                logger.warning(f"🔍 DEBUG: ChromaDB settings issue: {e}, using basic client")
+                logger.warning(f"DEBUG: ChromaDB settings issue: {e}, using basic client")
                 db = chromadb.PersistentClient(path=chroma_persist_dir)
             
-            chroma_collection = db.get_or_create_collection("legal_documents")
-            logger.info(f"🔍 DEBUG: ChromaDB collection created/retrieved: legal_documents")
+            # Store direct reference to collection for manual operations
+            self.chroma_collection = db.get_or_create_collection("legal_documents")
+            logger.info(f"DEBUG: ChromaDB collection created/retrieved: legal_documents")
             
-            self.vector_store = ChromaVectorStore(chroma_collection=chroma_collection)
-            logger.info("🔍 DEBUG: ChromaVectorStore created")
-            
+            # Keep LlamaIndex wrapper for retrieval compatibility
+            self.vector_store = ChromaVectorStore(chroma_collection=self.chroma_collection)
             self.index = VectorStoreIndex.from_vector_store(self.vector_store, embed_model=self.embed_model)
-            logger.info("🔍 DEBUG: VectorStoreIndex created")
-            
-            # Optimized chunking pipeline
-            logger.info("🔍 DEBUG: Creating ingestion pipeline...")
-            self.pipeline = IngestionPipeline(
-                transformations=[
-                    SentenceSplitter(
-                        chunk_size=self.CHUNK_SIZE,
-                        chunk_overlap=self.CHUNK_OVERLAP,
-                        separator=" "
-                    ), 
-                    self.embed_model
-                ], 
-                vector_store=self.vector_store
-            )
-            
-            # ADD: Debug pipeline configuration
-            logger.info(f"🔍 DEBUG: Pipeline created successfully")
-            logger.info(f"🔍 DEBUG: - Transformations: {[type(t).__name__ for t in self.pipeline.transformations]}")
-            logger.info(f"🔍 DEBUG: - Chunk size: {self.CHUNK_SIZE}")
-            logger.info(f"🔍 DEBUG: - Chunk overlap: {self.CHUNK_OVERLAP}")
-            logger.info(f"🔍 DEBUG: - Vector store type: {type(self.vector_store).__name__}")
-            logger.info(f"🔍 DEBUG: - Embed model type: {type(self.embed_model).__name__}")
+            logger.info("DEBUG: VectorStoreIndex created")
             
             self.initialized = True
             logger.info(f"RAGService core initialized successfully. DB at: {chroma_persist_dir}")
-            
-            # Background re-indexing disabled
-            logger.info("Background re-indexing disabled due to HF Spaces filesystem restrictions")
-            self.reindexing_complete = True
-            
+
         except Exception as e:
-            logger.error(f"FATAL: Failed to initialize RAG service: {e}\n{traceback.format_exc()}")
-        
-    # def _start_background_reindexing(self):
-    #     """Start background re-indexing task without blocking initialization."""
-    #     if self.background_task is None or self.background_task.done():
-    #         self.background_task = asyncio.create_task(self._background_reindex_from_hub())
-    #         logger.info("Started background re-indexing task")
+            logger.error(
+                f"FATAL: Failed to initialize RAG service: {e}\n{traceback.format_exc()}"
+            )
 
-    # async def _background_reindex_from_hub(self):
-    #     """Background task to re-index documents from HF Hub after startup."""
-    #     try:
-    #         self.reindexing_in_progress = True
-    #         logger.info("🔄 Background re-indexing started...")
-            
-    #         await asyncio.sleep(2)  # Small delay to let system settle
-    #         await self._reindex_from_hub_with_retry()
-            
-    #         self.reindexing_complete = True
-    #         self.reindexing_in_progress = False
-    #         logger.info("✅ Background re-indexing completed successfully")
-            
-    #     except Exception as e:
-    #         self.reindexing_in_progress = False
-    #         logger.error(f"❌ Background re-indexing failed: {e}", exc_info=True)
-
-    # async def _reindex_from_hub_with_retry(self, max_retries: int = 3):
-    #     """Re-index with retry logic for network resilience."""
-    #     for attempt in range(max_retries):
-    #         try:
-    #             await self._reindex_from_hub()
-    #             return  # Success
-    #         except Exception as e:
-    #             wait_time = 2 ** attempt  # Exponential backoff
-    #             logger.warning(f"Re-indexing attempt {attempt + 1} failed: {e}. Retrying in {wait_time}s...")
-    #             if attempt < max_retries - 1:
-    #                 await asyncio.sleep(wait_time)
-    #             else:
-    #                 raise  # Final attempt failed
+    def _embed_texts(self, texts: List[str]) -> List[List[float]]:
+        """Generate embeddings for a list of texts using the Gemini embedding model."""
+        try:
+            # Use the embed_documents method from GeminiEmbedding
+            embeddings = self.embed_model.embed_documents(texts)
+            logger.info(f"DEBUG: Generated embeddings for {len(texts)} texts")
+            return embeddings
+        except Exception as e:
+            logger.error(f"Error generating embeddings: {e}")
+            raise
 
     def _is_meta_query(self, query: str) -> bool:
         """Detect if query is asking for document overview/summary."""
@@ -197,17 +147,16 @@ class RAGService:
         return any(re.search(pattern, query_lower) for pattern in meta_patterns)
 
     def _get_document_chunk_count(self, document_id: str) -> int:
-        """Get total number of chunks for a document."""
+        """Get total number of chunks for a document using direct ChromaDB API."""
         try:
-            query_result = self.vector_store.query(
-                VectorStoreQuery(
-                    filters=MetadataFilters(
-                        filters=[ExactMatchFilter(key="document_id", value=document_id)]
-                    ),
-                    similarity_top_k=100  # High number to count all chunks
-                )
+            # Use ChromaDB's native get method with where filter
+            results = self.chroma_collection.get(
+                where={"document_id": document_id},
+                include=["metadatas"]
             )
-            return len(query_result.nodes) if query_result.nodes else 0
+            count = len(results["ids"])
+            logger.info(f"DEBUG: Document {document_id} has {count} chunks")
+            return count
         except Exception as e:
             logger.error(f"Error counting chunks for document {document_id}: {e}")
             return 0
@@ -236,7 +185,7 @@ class RAGService:
                     raise
 
     async def _reindex_from_hub(self):
-        """Re-index documents from HF Hub dataset."""
+        """Re-index documents from HF Hub dataset using manual ingestion."""
         logger.info("Checking for documents to re-index from HF Hub dataset...")
         try:
             from huggingface_hub import HfApi
@@ -255,40 +204,105 @@ class RAGService:
             for file_path_in_repo in files_in_repo:
                 filename = Path(file_path_in_repo).name
                 
-                # Check if already indexed
-                query_res = self.vector_store.query(
-                    VectorStoreQuery(
-                        filters=MetadataFilters(
-                            filters=[ExactMatchFilter(key="file_name", value=filename)]
-                        ),
-                        similarity_top_k=1
-                    )
+                # Check if already indexed using ChromaDB direct query
+                results = self.chroma_collection.get(
+                    where={"file_name": filename},
+                    include=["metadatas"],
+                    limit=1
                 )
                 
-                if query_res.nodes:
-                    logger.info(f"⏭️  Skipping '{filename}', already indexed")
+                if results["ids"]:
+                    logger.info(f"Skipping '{filename}', already indexed")
                     continue
 
-                logger.info(f"📄 Re-indexing: '{filename}'")
+                logger.info(f"Re-indexing: '{filename}'")
                 
                 # Download with retry
                 local_file_path = await self._download_with_retry(repo_id, file_path_in_repo)
                 
-                # Load and ingest documents
-                docs_to_ingest = SimpleDirectoryReader(input_files=[local_file_path]).load_data()
-                document_id = str(uuid.uuid4())
-                
-                for doc in docs_to_ingest:
-                    doc.metadata["document_id"] = document_id
-                    doc.metadata["file_name"] = filename
-                    doc.metadata["reindexed_at"] = int(time.time())
-                
-                await self.pipeline.arun(documents=docs_to_ingest, show_progress=False)
-                chunk_count = self._get_document_chunk_count(document_id)
-                logger.info(f"✅ Re-indexed '{filename}' with {chunk_count} chunks (ID: {document_id})")
+                # Use manual ingestion approach
+                await self._manual_ingest_file(local_file_path, filename)
                 
         except Exception as e:
             logger.error(f"Failed to re-index from Hub dataset: {e}", exc_info=True)
+            raise
+
+    async def _manual_ingest_file(self, file_path: str, filename: str) -> str:
+        """Manual ingestion of a local file."""
+        document_id = str(uuid.uuid4())
+        logger.info(f"Manual ingestion of '{filename}' (ID: {document_id})")
+
+        try:
+            # Load raw documents
+            docs = SimpleDirectoryReader(input_files=[file_path]).load_data()
+            logger.info(f"DEBUG: Loaded {len(docs)} docs from {filename}")
+
+            # Convert to plain text and build metadata
+            all_chunks = []
+            all_chunk_metas = []
+            
+            # Use RecursiveCharacterTextSplitter for reliable chunking
+            splitter = RecursiveCharacterTextSplitter(
+                chunk_size=self.CHUNK_SIZE,
+                chunk_overlap=self.CHUNK_OVERLAP
+            )
+
+            for doc_idx, doc in enumerate(docs):
+                text = doc.get_content()
+                base_meta = {
+                    "document_id": document_id,
+                    "file_name": filename,
+                    "ingested_at": int(time.time()),
+                    "document_size": len(text),
+                    "source_page": doc_idx + 1
+                }
+                
+                # Split text into chunks
+                chunks = splitter.split_text(text)
+                logger.info(f"DEBUG: Split document {doc_idx} into {len(chunks)} chunks")
+                
+                for chunk_idx, chunk in enumerate(chunks):
+                    chunk_id = f"{document_id}--{doc_idx}--{chunk_idx}"
+                    chunk_meta = dict(base_meta)
+                    chunk_meta.update({
+                        "chunk_index": chunk_idx,
+                        "chunk_id": chunk_id,
+                        "chunk_size": len(chunk)
+                    })
+                    all_chunks.append(chunk)
+                    all_chunk_metas.append(chunk_meta)
+
+            if not all_chunks:
+                raise RuntimeError("No chunks produced during manual splitting.")
+
+            logger.info(f"DEBUG: Total chunks created: {len(all_chunks)}")
+
+            # Generate embeddings
+            logger.info("DEBUG: Generating embeddings...")
+            embeddings = await asyncio.get_running_loop().run_in_executor(
+                None, lambda: self._embed_texts(all_chunks)
+            )
+            logger.info(f"DEBUG: Generated {len(embeddings)} embeddings")
+
+            # Insert into ChromaDB collection directly
+            ids = [m["chunk_id"] for m in all_chunk_metas]
+            logger.info("DEBUG: Inserting into ChromaDB...")
+            
+            self.chroma_collection.add(
+                documents=all_chunks,
+                metadatas=all_chunk_metas,
+                ids=ids,
+                embeddings=embeddings
+            )
+
+            # Verify insertion
+            final_count = self._get_document_chunk_count(document_id)
+            logger.info(f"Manually ingested '{filename}': {final_count} chunks (ID: {document_id})")
+            
+            return document_id
+
+        except Exception as e:
+            logger.error(f"Manual ingestion failed for {filename}: {e}", exc_info=True)
             raise
 
     def get_indexing_status(self) -> Dict[str, Any]:
@@ -301,22 +315,23 @@ class RAGService:
         }
 
     async def ingest_document(self, storage_url: str, filename: str) -> str:
-        """Process and index a new document from storage URL."""
+        """Process and index a new document from storage URL using manual ingestion."""
         if not self.initialized:
             raise RuntimeError("RAG Ingestion Pipeline is not initialized.")
     
         document_id = str(uuid.uuid4())
-        logger.info(f"📥 Ingesting new document '{filename}'. Assigned ID: {document_id}")
+        logger.info(f"Ingesting new document '{filename}'. Assigned ID: {document_id}")
     
         headers = {"Authorization": f"Bearer {settings.HF_WRITE_TOKEN}"}
     
         try:
+            # Download document
             async with httpx.AsyncClient(timeout=120.0) as client:
                 r = await client.get(storage_url, headers=headers, follow_redirects=True)
                 r.raise_for_status()
                 content = r.content
             
-            logger.info(f"🔍 DEBUG: Downloaded content size: {len(content)} bytes")
+            logger.info(f"DEBUG: Downloaded content size: {len(content)} bytes")
             
         except httpx.RequestError as e:
             logger.error(f"Network error downloading document: {e}")
@@ -324,116 +339,94 @@ class RAGService:
         
         tmp_path = None
         try:
+            # Save to temporary file
             with tempfile.NamedTemporaryFile(delete=False, suffix=Path(filename).suffix) as tmp:
                 tmp.write(content)
                 tmp_path = tmp.name
 
-            logger.info(f"🔍 DEBUG: Saved to temp file: {tmp_path}")
+            logger.info(f"DEBUG: Saved to temp file: {tmp_path}")
 
-            # Load documents in executor to avoid blocking
+            # Load documents
             def load_docs(path):
                 try:
-                    logger.info(f"🔍 DEBUG: Loading documents from {path}")
+                    logger.info(f"DEBUG: Loading documents from {path}")
                     docs = SimpleDirectoryReader(input_files=[path]).load_data()
-                    logger.info(f"🔍 DEBUG: SimpleDirectoryReader loaded {len(docs)} documents")
-                
-                    for i, doc in enumerate(docs):
-                        content_length = len(doc.get_content())
-                        content_preview = doc.get_content()[:200] + "..." if content_length > 200 else doc.get_content()
-                        logger.info(f"🔍 DEBUG: Doc {i}: {content_length} chars")
-                        logger.info(f"🔍 DEBUG: Doc {i} preview: {content_preview}")
-                
+                    logger.info(f"DEBUG: SimpleDirectoryReader loaded {len(docs)} documents")
                     return docs
                 except Exception as e:
-                    logger.error(f"🔍 DEBUG: Error in load_docs: {e}")
-                    logger.error(f"🔍 DEBUG: Traceback: {traceback.format_exc()}")
+                    logger.error(f"DEBUG: Error in load_docs: {e}")
                     raise
 
             documents = await asyncio.get_running_loop().run_in_executor(None, load_docs, tmp_path)
-            logger.info(f"🔍 DEBUG: Loaded {len(documents)} documents successfully")
+            logger.info(f"DEBUG: Loaded {len(documents)} documents successfully")
 
-            # Add metadata to documents
-            for i, doc in enumerate(documents):
-                doc.metadata["document_id"] = document_id
-                doc.metadata["file_name"] = filename
-                doc.metadata["ingested_at"] = int(time.time())
-                doc.metadata["document_size"] = len(doc.get_content())
-                logger.info(f"🔍 DEBUG: Added metadata to doc {i}, document_id: {document_id}")
+            # Manual chunking and embedding
+            all_chunks = []
+            all_chunk_metas = []
+            
+            splitter = RecursiveCharacterTextSplitter(
+                chunk_size=self.CHUNK_SIZE,
+                chunk_overlap=self.CHUNK_OVERLAP
+            )
 
-            # DEBUG: Check pipeline before running
-            logger.info(f"🔍 DEBUG: Pipeline transformations: {[type(t).__name__ for t in self.pipeline.transformations]}")
-            logger.info(f"🔍 DEBUG: Vector store type: {type(self.vector_store).__name__}")
-            logger.info(f"🔍 DEBUG: About to run pipeline with {len(documents)} documents")
-        
-            # Run pipeline with detailed error handling
-            try:
-                logger.info("🔍 DEBUG: Starting pipeline.arun()")
-                result = await self.pipeline.arun(documents=documents, show_progress=True)
-                logger.info(f"🔍 DEBUG: Pipeline completed successfully, result type: {type(result)}")
-            except Exception as pipeline_error:
-                logger.error(f"🔍 DEBUG: Pipeline failed with error: {pipeline_error}")
-                logger.error(f"🔍 DEBUG: Pipeline error traceback: {traceback.format_exc()}")
-            
-                # Try to diagnose the issue
-                logger.error("🔍 DEBUG: Diagnosing pipeline failure...")
-                logger.error(f"🔍 DEBUG: - Documents count: {len(documents)}")
-                logger.error(f"🔍 DEBUG: - First doc content length: {len(documents[0].get_content()) if documents else 'No docs'}")
-                logger.error(f"🔍 DEBUG: - Chunk size: {self.CHUNK_SIZE}")
-                logger.error(f"🔍 DEBUG: - Expected chunks: ~{len(documents[0].get_content()) // self.CHUNK_SIZE if documents and len(documents[0].get_content()) > 0 else 0}")
-            
-                raise RuntimeError(f"Pipeline processing failed: {pipeline_error}")
-        
-            # Log ingestion statistics
+            for doc_idx, doc in enumerate(documents):
+                text = doc.get_content()
+                base_meta = {
+                    "document_id": document_id,
+                    "file_name": filename,
+                    "ingested_at": int(time.time()),
+                    "document_size": len(text),
+                    "source_page": doc_idx + 1
+                }
+                
+                chunks = splitter.split_text(text)
+                logger.info(f"DEBUG: Document {doc_idx} split into {len(chunks)} chunks")
+                
+                for chunk_idx, chunk in enumerate(chunks):
+                    chunk_id = f"{document_id}--{doc_idx}--{chunk_idx}"
+                    chunk_meta = dict(base_meta)
+                    chunk_meta.update({
+                        "chunk_index": chunk_idx,
+                        "chunk_id": chunk_id,
+                        "chunk_size": len(chunk)
+                    })
+                    all_chunks.append(chunk)
+                    all_chunk_metas.append(chunk_meta)
+
+            if not all_chunks:
+                raise RuntimeError("No chunks produced during manual splitting.")
+
+            logger.info(f"DEBUG: Total chunks to embed: {len(all_chunks)}")
+
+            # Generate embeddings
+            embeddings = await asyncio.get_running_loop().run_in_executor(
+                None, lambda: self._embed_texts(all_chunks)
+            )
+            logger.info(f"DEBUG: Generated embeddings for {len(embeddings)} chunks")
+
+            # Insert into ChromaDB directly
+            ids = [m["chunk_id"] for m in all_chunk_metas]
+            self.chroma_collection.add(
+                documents=all_chunks,
+                metadatas=all_chunk_metas,
+                ids=ids,
+                embeddings=embeddings
+            )
+            logger.info("DEBUG: Successfully inserted chunks into ChromaDB")
+
+            # Verify and log statistics
             chunk_count = self._get_document_chunk_count(document_id)
-            total_chars = sum(len(doc.get_content()) for doc in documents)
+            total_chars = sum(len(chunk) for chunk in all_chunks)
         
-            logger.info(f"🔍 DEBUG: Post-ingestion stats:")
-            logger.info(f"🔍 DEBUG: - Total characters: {total_chars}")
-            logger.info(f"🔍 DEBUG: - Expected chunks: ~{total_chars // self.CHUNK_SIZE}")
-            logger.info(f"🔍 DEBUG: - Chunk count from vector store: {chunk_count}")
-        
-            if chunk_count == 0:
-                logger.error("🔍 DEBUG: ZERO CHUNKS CREATED - INVESTIGATING")
+            logger.info(f"DEBUG: Post-ingestion verification:")
+            logger.info(f"DEBUG: - Total characters: {total_chars}")
+            logger.info(f"DEBUG: - Chunks in vector store: {chunk_count}")
+            logger.info(f"DEBUG: - Expected chunks: {len(all_chunks)}")
 
-                # Try direct vector store query
-                try:
-                    direct_query = self.vector_store.query(
-                        VectorStoreQuery(
-                            filters=MetadataFilters(
-                                filters=[ExactMatchFilter(key="document_id", value=document_id)]
-                            ),
-                            similarity_top_k=100
-                        )
-                    )
-                    logger.error(f"🔍 DEBUG: Direct query returned {len(direct_query.nodes) if direct_query.nodes else 0} nodes")
-
-                    if direct_query.nodes:
-                        for i, node in enumerate(direct_query.nodes[:3]):  # Show first 3 nodes
-                            logger.error(f"🔍 DEBUG: Node {i}: {len(node.get_content())} chars, metadata: {node.metadata}")
-
-                except Exception as query_error:
-                    logger.error(f"🔍 DEBUG: Direct query failed: {query_error}")
-
-                # Check if it's a chunking issue
-                logger.error("🔍 DEBUG: Testing chunking manually...")
-                try:
-                    from llama_index.core.node_parser import SentenceSplitter
-                    splitter = SentenceSplitter(
-                        chunk_size=self.CHUNK_SIZE,
-                        chunk_overlap=self.CHUNK_OVERLAP,
-                        separator=" "
-                    )
-                    nodes = splitter.get_nodes_from_documents(documents)
-                    logger.error(f"🔍 DEBUG: Manual chunking created {len(nodes)} nodes")
-
-                    for i, node in enumerate(nodes[:3]):
-                        logger.error(f"🔍 DEBUG: Manual node {i}: {len(node.get_content())} chars")
-
-                except Exception as chunk_error:
-                    logger.error(f"🔍 DEBUG: Manual chunking failed: {chunk_error}")
-
-            logger.info(f"✅ Ingested '{filename}': {chunk_count} chunks, {total_chars} chars (ID: {document_id})")
-
+            if chunk_count != len(all_chunks):
+                logger.error(f"DEBUG: Chunk count mismatch! Expected {len(all_chunks)}, got {chunk_count}")
+            
+            logger.info(f"Ingested '{filename}': {chunk_count} chunks, {total_chars} chars (ID: {document_id})")
             return document_id
         
         finally:
@@ -457,7 +450,7 @@ class RAGService:
             chunk_count = self._get_document_chunk_count(document_id)
             is_meta = self._is_meta_query(prompt)
             
-            logger.info(f"🔍 Query for doc {document_id}: {chunk_count} chunks, meta_query: {is_meta}")
+            logger.info(f"Query for doc {document_id}: {chunk_count} chunks, meta_query: {is_meta}")
             
             if chunk_count == 0:
                 return {
@@ -470,7 +463,7 @@ class RAGService:
             if chunk_count <= self.MAX_CHUNKS_SMALL_DOC or is_meta:
                 # Small document or meta query: retrieve all chunks
                 similarity_top_k = min(chunk_count, self.MAX_CHUNKS_PER_QUERY)
-                logger.info(f"📚 Full retrieval mode: {similarity_top_k} chunks")
+                logger.info(f"Full retrieval mode: {similarity_top_k} chunks")
                 
                 query_result = self.vector_store.query(
                     VectorStoreQuery(
@@ -485,7 +478,7 @@ class RAGService:
             else:
                 # Larger document: use semantic search with conservative limits
                 similarity_top_k = min(self.MAX_CHUNKS_PER_QUERY, chunk_count)
-                logger.info(f"🎯 Semantic search mode: top {similarity_top_k} chunks")
+                logger.info(f"Semantic search mode: top {similarity_top_k} chunks")
                 
                 retriever = self.index.as_retriever(
                     filters=MetadataFilters(
@@ -498,7 +491,7 @@ class RAGService:
                 
                 # Fallback to full retrieval if semantic search returns too few results
                 if len(nodes) < 2 and chunk_count >= 2:
-                    logger.info("🔄 Semantic search returned few results, falling back to full retrieval")
+                    logger.info("Semantic search returned few results, falling back to full retrieval")
                     query_result = self.vector_store.query(
                         VectorStoreQuery(
                             filters=MetadataFilters(
@@ -527,7 +520,7 @@ class RAGService:
                 estimated_tokens = len(content) // 4
                 
                 if total_tokens + estimated_tokens > max_context_tokens:
-                    logger.info(f"⚠️ Context limit reached, using {len(contexts)} of {len(nodes)} chunks")
+                    logger.info(f"Context limit reached, using {len(contexts)} of {len(nodes)} chunks")
                     break
                 
                 contexts.append(content)
@@ -566,7 +559,7 @@ class RAGService:
             ans = await qa_chain.ainvoke({"context": ctx, "question": prompt})
             
             query_time = round(time.time() - start_time, 2)
-            logger.info(f"✅ Query completed in {query_time}s using {len(contexts)} chunks")
+            logger.info(f"Query completed in {query_time}s using {len(contexts)} chunks")
             
             return {
                 "answer": ans + status_info,
@@ -595,7 +588,7 @@ class RAGService:
             
             # Get document information
             chunk_count = self._get_document_chunk_count(document_id)
-            logger.info(f"📊 Analyzing document {document_id} with {chunk_count} chunks")
+            logger.info(f"Analyzing document {document_id} with {chunk_count} chunks")
             
             if chunk_count == 0:
                 return "Error: Could not retrieve document content for analysis. The document may still be processing."
@@ -615,12 +608,12 @@ class RAGService:
                 return "Error: Could not retrieve document content for analysis."
             
             nodes = query_result.nodes
-            logger.info(f"📄 Retrieved {len(nodes)} chunks for analysis")
+            logger.info(f"Retrieved {len(nodes)} chunks for analysis")
             
             # Balanced analysis approach
             if chunk_count <= 4:
                 # Small document: direct analysis
-                logger.info("🔍 Using direct analysis for small document")
+                logger.info("Using direct analysis for small document")
                 
                 full_content = "\n\n".join([node.get_content() for node in nodes])
                 
@@ -643,7 +636,7 @@ class RAGService:
                 
             else:
                 # Larger document: map-reduce with balanced processing
-                logger.info("⚙️ Using map-reduce analysis for larger document")
+                logger.info("Using map-reduce analysis for larger document")
                 
                 # Convert nodes to documents
                 docs = [
@@ -685,7 +678,7 @@ class RAGService:
                 analysis = await map_reduce_chain.arun(docs)
             
             analysis_time = round(time.time() - start_time, 2)
-            logger.info(f"✅ Document analysis completed in {analysis_time}s")
+            logger.info(f"Document analysis completed in {analysis_time}s")
             
             return analysis
             
