@@ -118,11 +118,11 @@ class RAGService:
                 f"FATAL: Failed to initialize RAG service: {e}\n{traceback.format_exc()}"
             )
 
-    def _embed_texts(self, texts: List[str]) -> List[List[float]]:
+    async def _embed_texts(self, texts: List[str]) -> List[List[float]]:
         """Generate embeddings for a list of texts using the Gemini embedding model."""
         try:
             # Use the embed_documents method from GeminiEmbedding
-            embeddings = self.embed_model.embed_documents(texts)
+            embeddings = await self.embed_model.aget_text_embedding_batch(texts)
             logger.info(f"DEBUG: Generated embeddings for {len(texts)} texts")
             return embeddings
         except Exception as e:
@@ -399,9 +399,7 @@ class RAGService:
             logger.info(f"DEBUG: Total chunks to embed: {len(all_chunks)}")
 
             # Generate embeddings
-            embeddings = await asyncio.get_running_loop().run_in_executor(
-                None, lambda: self._embed_texts(all_chunks)
-            )
+            embeddings = await self._embed_texts(all_chunks)
             logger.info(f"DEBUG: Generated embeddings for {len(embeddings)} chunks")
 
             # Insert into ChromaDB directly
