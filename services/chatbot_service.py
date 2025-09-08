@@ -9,7 +9,7 @@ from utils.logger import logger
 try:
     os.environ["GOOGLE_API_KEY"] = settings.GEMINI_API_KEY
 
-    llm = ChatGoogleGenerativeAI(model="gemini-2.0-flash-latest", temperature=0.7)
+    llm = ChatGoogleGenerativeAI(model="gemini-2.0-flash", temperature=0.7)
 
     prompt_template = ChatPromptTemplate.from_messages(
         [
