@@ -333,8 +333,8 @@ class RAGService:
             # Load documents in executor to avoid blocking
             def load_docs(path):
                 try:
-                    logger.info(f"🔍 DEBUG: Loading documents from {os.path}")
-                    docs = SimpleDirectoryReader(input_files=[os.path]).load_data()
+                    logger.info(f"🔍 DEBUG: Loading documents from {path}")
+                    docs = SimpleDirectoryReader(input_files=[path]).load_data()
                     logger.info(f"🔍 DEBUG: SimpleDirectoryReader loaded {len(docs)} documents")
                 
                     for i, doc in enumerate(docs):
