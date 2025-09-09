@@ -33,7 +33,6 @@ class TemplateListResponse(BaseModel):
 @router.get(
     "/generate-document/templates",
     response_model=TemplateListResponse,
-    tags=["Document Generation"],
     summary="Get the list of available document templates",
     description="Returns a list of all `.j2` template files that can be used for document generation."
 )

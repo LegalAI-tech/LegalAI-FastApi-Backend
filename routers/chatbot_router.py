@@ -43,7 +43,6 @@ class IndexingStatusResponse(BaseModel):
 @router.post(
     "/chat", 
     response_model=ChatResponse,
-    tags=["Chatbot"],
     summary="Get a general response from the chatbot",
     description="Sends a prompt to the general knowledge chatbot (does not use any uploaded documents)."
 )

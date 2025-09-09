@@ -14,7 +14,7 @@ from services.enhanced_agent_service import enhanced_agent_service
 from utils.logger import logger
 from utils.storage import upload_to_hf_hub
 
-router = APIRouter(prefix="/api/v1/agent", tags=["AI Agent"])
+router = APIRouter(prefix="/api/v1/agent")
 
 # Pydantic Models
 class AgentChatRequest(BaseModel):

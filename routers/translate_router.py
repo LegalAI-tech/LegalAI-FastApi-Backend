@@ -37,7 +37,6 @@ class SupportedLanguagesResponse(BaseModel):
 @router.get(
     "/translate/languages",
     response_model=SupportedLanguagesResponse,
-    tags=["Translation"],
     summary="Get list of supported translation languages",
     description="Returns a list of language codes for which the server has successfully loaded translation models."
 )
@@ -53,7 +52,6 @@ async def get_supported_languages():
 @router.post(
     "/translate",
     response_model=TranslateResponse,
-    tags=["Translation"],
     summary="Translate text between any two supported languages",
     description=f"""
 Uses a self-hosted Argos Translate engine to translate text between any two supported languages,

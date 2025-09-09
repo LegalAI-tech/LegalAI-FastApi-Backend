@@ -7,7 +7,7 @@ from services.rag_service import rag_service
 from utils.storage import upload_to_hf_hub
 from utils.logger import logger
 
-router = APIRouter(prefix="/document", tags=["Document Processing"])
+router = APIRouter(prefix="/document")
 
 class StatusResponse(BaseModel):
     success: bool
