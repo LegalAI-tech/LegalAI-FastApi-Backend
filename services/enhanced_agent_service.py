@@ -555,7 +555,7 @@ class AgentService:
             
             # Initialize the LLM
             self.llm = ChatGoogleGenerativeAI(
-                model="gemini-2.5-pro-latest",
+                model="gemini-2.5-pro",
                 temperature=0.2,
                 max_tokens=4096,
                 google_api_key=settings.GEMINI_API_KEY
