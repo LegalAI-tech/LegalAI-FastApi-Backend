@@ -3,10 +3,10 @@ from fastapi import APIRouter, HTTPException, UploadFile, File, Form, status
 from pydantic import BaseModel
 import uuid
 
+from services import rag_service
 from services.enhanced_agent_service import enhanced_agent_service
 from utils.logger import logger
 from utils.storage import upload_to_hf_hub
-
 
 router = APIRouter(prefix="/api/v1/agent")
 
@@ -68,18 +68,29 @@ async def upload_and_chat(
     session_id: str = Form("")
 ):
     try:
-        document_id = str(uuid.uuid4())     
+        # Step 1: Upload to HuggingFace Hub
         url = await upload_to_hf_hub(file)
         if not url:
             raise HTTPException(status_code=500, detail="Failed to upload document.")
+
+        # Step 2: Ingest into RAG pipeline
+        if not rag_service.initialized:
+            await rag_service.initialize()
+
+        document_id = await rag_service.ingest_document(url, file.filename)
+
+        # Step 3: Ensure agent initialized
         if not enhanced_agent_service.initialized:
             await enhanced_agent_service.initialize()
-        prompt = f"{initial_message}\n\nPlease use the document ID '{document_id}' for any document-specific operations."
+
+        # Step 4: Build prompt and invoke agent
+        prompt = f"{initial_message}\n\nDocument ID: {document_id}"
         result = await enhanced_agent_service.invoke(
             prompt,
             document_id=document_id,
             session_id=session_id
         )
+
         session = result.get("session_id") or str(uuid.uuid4())
         return UploadAndChatResponse(
             document_id=document_id,
@@ -90,6 +101,7 @@ async def upload_and_chat(
             intermediate_steps=result["intermediate_steps"],
             raw_results=result["raw_results"]
         )
+
     except HTTPException:
         raise
     except Exception as e:
@@ -98,6 +110,7 @@ async def upload_and_chat(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="The agent encountered an internal error. Please try again."
         )
+
 
 
 class ToolInfo(BaseModel):

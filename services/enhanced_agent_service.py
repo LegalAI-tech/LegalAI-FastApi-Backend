@@ -210,18 +210,24 @@ class CustomAsyncAgentExecutor:
         self.tools = {t.name: t for t in tools}
         self.max_iterations = 6
         self.planning_prompt = ChatPromptTemplate.from_template("""
-You have these tools:
+You are a planning agent. You MUST respond with a valid JSON list only. 
+No explanations, no extra text.
+
+Available tools:
 {tools}
 
 User request: {user_input}
-Context: {context}
+Context (document_id): {context}
 
-If a document_id is provided in context, ALWAYS include it in tool params.
+Rules:
+- If a document_id is provided, ALWAYS call a document tool (document_analysis, rag_chat, or batch_questions).
+- Always include document_id in params when required.
+- Do not explain. Respond ONLY with JSON.
 
-Respond with JSON list of up to {max_iter} tool calls:
-[{{"tool":"tool_name","params":{{...}}}}]
+Example:
+[{"tool":"document_analysis","params":{"document_id":"1234"}}]
 
-Use valid JSON only.
+Respond now:
 """)
         self.integration_prompt = ChatPromptTemplate.from_template("""
 You are Nyay Mitra. Synthesize the following tool results into one helpful response.
