@@ -74,7 +74,7 @@ async def handle_general_chat(request: ChatRequest):
 @router.post(
     "/chat/rag",
     response_model=RagChatResponse,
-    tags=["Chatbot", "RAG"],
+    tags=["RAG"],
     summary="Chat with a specific document (RAG)",
     description="Ask questions about a previously uploaded document using its document_id. Provides enhanced status information and performance metrics."
 )

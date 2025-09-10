@@ -56,7 +56,6 @@ async def get_available_templates():
 @router.post(
     "/generate-document",
     response_model=DocGenResponse,
-    tags=["Document Generation"],
     summary="Generate a legal document from a template",
     description="Populates a specified Jinja2 template with the provided JSON data to create a document. Use the `/generate-document/templates` endpoint to see available templates."
 )
