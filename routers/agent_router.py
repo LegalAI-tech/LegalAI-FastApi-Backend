@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, File, Form, status
 from pydantic import BaseModel
 import uuid
 
-from services import rag_service
+from services.rag_service import rag_service
 from services.enhanced_agent_service import enhanced_agent_service
 from utils.logger import logger
 from utils.storage import upload_to_hf_hub
