@@ -3,6 +3,7 @@ import json
 import uuid
 from typing import Any, Dict, List, Optional
 from pathlib import Path
+import re
 
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -255,10 +256,11 @@ If a tool already returned natural text, you may reuse it verbatim.
 
         # Attempt to extract JSON inside triple backtick with optional "json" tag
         json_text = raw_content
-        match = re.search(r"``````", raw_content, re.MULTILINE | re.IGNORECASE)
+        match = re.search(r"```json\s*(.*?)\s*```", raw_content, re.DOTALL | re.IGNORECASE)
         if match:
             json_text = match.group(1)
             logger.info("Extracted JSON from markdown fences in planner output.")
+
 
         try:
             calls = json.loads(json_text)
