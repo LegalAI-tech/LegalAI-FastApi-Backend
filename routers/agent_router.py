@@ -68,14 +68,15 @@ async def upload_and_chat(
     session_id: str = Form("")
 ):
     try:
-        document_id = str(uuid.uuid4())
+        document_id = str(uuid.uuid4())     
         url = await upload_to_hf_hub(file)
         if not url:
             raise HTTPException(status_code=500, detail="Failed to upload document.")
         if not enhanced_agent_service.initialized:
             await enhanced_agent_service.initialize()
+        prompt = f"{initial_message}\n\nPlease use the document ID '{document_id}' for any document-specific operations."
         result = await enhanced_agent_service.invoke(
-            initial_message,
+            prompt,
             document_id=document_id,
             session_id=session_id
         )

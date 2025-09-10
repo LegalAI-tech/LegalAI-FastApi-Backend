@@ -216,8 +216,10 @@ You have these tools:
 User request: {user_input}
 Context: {context}
 
+If a document_id is provided in context, ALWAYS include it in tool params.
+
 Respond with JSON list of up to {max_iter} tool calls:
-[{{"tool": "tool_name", "params": {{...}}}}]
+[{{"tool":"tool_name","params":{{...}}}}]
 
 Use valid JSON only.
 """)
