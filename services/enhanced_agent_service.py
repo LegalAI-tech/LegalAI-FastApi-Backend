@@ -225,7 +225,7 @@ Rules:
 - Do not explain. Respond ONLY with JSON.
 
 Example:
-[{"tool":"document_analysis","params":{"document_id":"1234"}}]
+[{{"tool":"document_analysis","params":{{"document_id":"1234"}}}}]
 
 Respond now:
 """)
