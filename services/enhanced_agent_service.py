@@ -210,8 +210,8 @@ class CustomAsyncAgentExecutor:
         self.tools = {t.name: t for t in tools}
         self.max_iterations = 6
         self.planning_prompt = ChatPromptTemplate.from_template("""
-You are a planning agent. You MUST respond with a valid JSON list only. 
-No explanations, no extra text.
+You are a planning agent. You MUST respond with a valid JSON list only.
+No explanations. No extra text.
 
 Available tools:
 {tools}
@@ -221,7 +221,7 @@ Context (document_id): {context}
 
 Rules:
 - If a document_id is provided, ALWAYS call a document tool (document_analysis, rag_chat, or batch_questions).
-- Always include document_id in params when required.
+- Always include document_id in params.
 - Do not explain. Respond ONLY with JSON.
 
 Example:
@@ -241,14 +241,16 @@ If a tool already returned natural text, you may reuse it verbatim.
 
     async def execute(self, user_input: str, context: str = "") -> Dict[str, Any]:
         tools_desc = "\n".join(f"- {n}: {t.description}" for n, t in self.tools.items())
-        plan = await self.llm.ainvoke(
-            self.planning_prompt.format_messages(
-                tools=tools_desc,
-                user_input=user_input,
-                context=context,
-                max_iter=self.max_iterations
-            )
+        formatted_messages = self.planning_prompt.format_messages(
+            tools=tools_desc,
+            user_input=user_input,
+            context=context
         )
+        logger.info(f"Sending planning prompt: {formatted_messages}")
+
+        plan = await self.llm.ainvoke(formatted_messages)
+        logger.info(f"Received planning response: {plan.content!r}")
+
         try:
             calls = json.loads(plan.content)
             if not isinstance(calls, list):
