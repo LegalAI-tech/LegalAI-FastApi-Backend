@@ -1,5 +1,3 @@
-# services/enhanced_agent_service.py
-
 import asyncio
 import json
 import uuid
@@ -219,7 +217,7 @@ User request: {user_input}
 Context: {context}
 
 Respond with JSON list of up to {max_iter} tool calls:
-[{"tool":"tool_name","params":{...}}]
+[{{"tool": "tool_name", "params": {{...}}}}]
 
 Use valid JSON only.
 """)

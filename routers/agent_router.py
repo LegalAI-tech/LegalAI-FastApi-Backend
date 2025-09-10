@@ -1,5 +1,3 @@
-# routers/agent_router.py
-
 from typing import Optional, List, Any
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form, status
 from pydantic import BaseModel
