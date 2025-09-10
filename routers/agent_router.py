@@ -69,8 +69,7 @@ async def upload_and_chat(
 ):
     try:
         document_id = str(uuid.uuid4())
-        storage = await upload_to_hf_hub(file)
-        url = storage.get("url", "")
+        url = await upload_to_hf_hub(file)
         if not url:
             raise HTTPException(status_code=500, detail="Failed to upload document.")
         if not enhanced_agent_service.initialized:
