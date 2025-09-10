@@ -244,17 +244,26 @@ If a tool already returned natural text, you may reuse it verbatim.
         formatted_messages = self.planning_prompt.format_messages(
             tools=tools_desc,
             user_input=user_input,
-            context=context
+            context=context,
+            max_iter=self.max_iterations,
         )
         logger.info(f"Sending planning prompt: {formatted_messages}")
 
         plan = await self.llm.ainvoke(formatted_messages)
-        logger.info(f"Received planning response: {plan.content!r}")
+        raw_content = plan.content.strip()
+        logger.info(f"Received planning response: {raw_content!r}")
+
+        # Attempt to extract JSON inside triple backtick with optional "json" tag
+        json_text = raw_content
+        match = re.search(r"``````", raw_content, re.MULTILINE | re.IGNORECASE)
+        if match:
+            json_text = match.group(1)
+            logger.info("Extracted JSON from markdown fences in planner output.")
 
         try:
-            calls = json.loads(plan.content)
+            calls = json.loads(json_text)
             if not isinstance(calls, list):
-                raise ValueError("Not a list")
+                raise ValueError("Planning output JSON is not a list")
         except Exception as e:
             logger.warning(f"Plan parse failed: {e}. Falling back to general_chat")
             calls = [{"tool": "general_chat", "params": {"user_question": user_input}}]
