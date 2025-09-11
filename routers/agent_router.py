@@ -32,8 +32,8 @@ async def agent_chat(req: AgentChatRequest):
             await enhanced_agent_service.initialize()
         result = await enhanced_agent_service.invoke(
             req.message,
-            document_id=req.document_id,
-            session_id=req.session_id
+            document_id=req.document_id or None,
+            session_id=req.session_id or None
         )
         session = result.get("session_id") or str(uuid.uuid4())
         return AgentChatResponse(
