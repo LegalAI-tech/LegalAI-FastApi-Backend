@@ -218,17 +218,20 @@ Available tools:
 {tools}
 
 User request: {user_input}
-{% if context %}
 Context (document_id): {context}
-{% endif %}
 
 Rules:
-- If a document_id is provided, ALWAYS call a document tool (document_analysis, rag_chat, or batch_questions).
-- Always include document_id in params.
+- For document analysis requests (analyze, summarize, overview), use document_analysis
+- For specific questions about document content, use rag_chat  
+- For multiple questions at once, use batch_questions
+- For general conversation without document context, use general_chat
+- Always include document_id in params when using document tools
 - Do not explain. Respond ONLY with JSON.
 
-Example:
+Examples:
+[{{"tool":"rag_chat","params":{{"document_id":"1234","question":"What is this about?"}}}}]
 [{{"tool":"document_analysis","params":{{"document_id":"1234"}}}}]
+[{{"tool":"general_chat","params":{{"user_question":"Hello"}}}}]
 
 Respond now:
 """)

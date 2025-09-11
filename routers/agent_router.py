@@ -10,7 +10,6 @@ from utils.storage import upload_to_hf_hub
 
 router = APIRouter(prefix="/api/v1/agent")
 
-
 class AgentChatRequest(BaseModel):
     message: str
     document_id: Optional[str] = ""
@@ -84,9 +83,8 @@ async def upload_and_chat(
             await enhanced_agent_service.initialize()
 
         # Step 4: Build prompt and invoke agent
-        prompt = f"{initial_message}\n\nDocument ID: {document_id}"
         result = await enhanced_agent_service.invoke(
-            prompt,
+            initial_message,
             document_id=document_id,
             session_id=session_id
         )
