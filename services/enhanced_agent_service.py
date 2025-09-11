@@ -218,7 +218,9 @@ Available tools:
 {tools}
 
 User request: {user_input}
+{% if context %}
 Context (document_id): {context}
+{% endif %}
 
 Rules:
 - If a document_id is provided, ALWAYS call a document tool (document_analysis, rag_chat, or batch_questions).
