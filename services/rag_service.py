@@ -150,7 +150,6 @@ class RAGService:
             results = self.chroma_collection.get(
                 where={"document_id": document_id},
                 include=["metadatas"],
-                limit=1
             )
             count = len(results["ids"])
             logger.info(f"DEBUG: Document {document_id} has {count} chunks")
