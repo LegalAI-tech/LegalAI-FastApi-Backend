@@ -254,7 +254,6 @@ If a tool already returned natural text, you may reuse it verbatim.
         raw_content = plan.content.strip()
         logger.info(f"Received planning response: {raw_content!r}")
 
-        # Attempt to extract JSON inside triple backtick with optional "json" tag
         json_text = raw_content
         match = re.search(r"```json\s*(.*?)\s*```", raw_content, re.DOTALL | re.IGNORECASE)
         if match:
