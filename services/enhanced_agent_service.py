@@ -50,9 +50,9 @@ class DocumentAnalysisTool(AsyncAgentTool):
         )
 
     async def execute(self, params: Dict[str, Any]) -> str:
-        doc_id = params.get("document_id", "").strip()
+        doc_id = params.get("document_id", "").strip() if params.get("document_id") else ""
         if not doc_id:
-            return "Error: Document ID is required."
+            return "Error: Document ID is required for document analysis."
         return await rag_service.get_suggestions_for_document(doc_id)
 
 
@@ -65,10 +65,25 @@ class RagChatTool(AsyncAgentTool):
         )
 
     async def execute(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        doc_id = params.get("document_id", "").strip()
-        question = params.get("question", "").strip()
-        if not doc_id or not question:
-            return {"answer": "", "sources": "", "status": "error"}
+        doc_id = params.get("document_id")
+        question = params.get("question", "").strip() if params.get("question") else ""
+        
+        # Handle None or empty document_id
+        if not doc_id or (isinstance(doc_id, str) and not doc_id.strip()):
+            return {
+                "answer": "Error: Document ID is required to answer questions about a document.",
+                "sources": "",
+                "status": "error"
+            }
+        
+        doc_id = doc_id.strip() if isinstance(doc_id, str) else str(doc_id)
+        
+        if not question:
+            return {
+                "answer": "Error: Question is required.",
+                "sources": "",
+                "status": "error"
+            }
         return await rag_service.answer_query(question, doc_id)
 
 
@@ -81,15 +96,28 @@ class BatchQuestionsTool(AsyncAgentTool):
         )
 
     async def execute(self, params: Dict[str, Any]) -> List[Dict[str, Any]]:
-        doc_id = params.get("document_id", "").strip()
+        doc_id = params.get("document_id")
         questions = params.get("questions", [])
-        if not doc_id or not isinstance(questions, list) or not questions:
+        
+        # Handle None or empty document_id
+        if not doc_id or (isinstance(doc_id, str) and not doc_id.strip()):
             return [{
                 "question": "",
-                "answer": "Error: Document ID and questions are required.",
+                "answer": "Error: Document ID is required to answer questions about a document.",
                 "status": "error",
                 "sources": ""
             }]
+        
+        doc_id = doc_id.strip() if isinstance(doc_id, str) else str(doc_id)
+        
+        if not isinstance(questions, list) or not questions:
+            return [{
+                "question": "",
+                "answer": "Error: Questions are required.",
+                "status": "error",
+                "sources": ""
+            }]
+            
         results: List[Dict[str, Any]] = []
         for q in questions:
             res = await rag_service.answer_query(q, doc_id)
@@ -154,7 +182,7 @@ class DocumentInfoTool(AsyncAgentTool):
         )
 
     async def execute(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        doc_id = params.get("document_id", "").strip()
+        doc_id = params.get("document_id", "").strip() if params.get("document_id") else ""
         return {
             "document_id": doc_id,
             "chunk_count": rag_service._get_document_chunk_count(doc_id),
@@ -220,18 +248,20 @@ Available tools:
 User request: {user_input}
 Context (document_id): {context}
 
-Rules:
-- For document analysis requests (analyze, summarize, overview), use document_analysis
-- For specific questions about document content, use rag_chat  
-- For multiple questions at once, use batch_questions
-- For general conversation without document context, use general_chat
-- Always include document_id in params when using document tools
-- Do not explain. Respond ONLY with JSON.
+CRITICAL RULES FOR TOOL SELECTION:
+1. If context is EMPTY or NULL: ALWAYS use "general_chat"
+2. If context has document_id AND user wants analysis/summary/overview: use "document_analysis" 
+3. If context has document_id AND user asks specific questions: use "rag_chat"
+4. If context has document_id AND user has multiple questions: use "batch_questions"
+5. For translation: use "translate_text"
+6. For document generation: use "generate_document"
+
+NEVER use rag_chat, document_analysis, or batch_questions without a valid document_id in context.
 
 Examples:
-[{{"tool":"rag_chat","params":{{"document_id":"1234","question":"What is this about?"}}}}]
-[{{"tool":"document_analysis","params":{{"document_id":"1234"}}}}]
-[{{"tool":"general_chat","params":{{"user_question":"Hello"}}}}]
+Context empty: [{{"tool":"general_chat","params":{{"user_question":"What is IPC 420"}}}}]
+Context with doc: [{{"tool":"rag_chat","params":{{"document_id":"1234","question":"What does this document say about X?"}}}}]
+Analysis request: [{{"tool":"document_analysis","params":{{"document_id":"1234"}}}}]
 
 Respond now:
 """)
@@ -250,7 +280,7 @@ If a tool already returned natural text, you may reuse it verbatim.
         formatted_messages = self.planning_prompt.format_messages(
             tools=tools_desc,
             user_input=user_input,
-            context=context,
+            context=context or "EMPTY",
             max_iter=self.max_iterations,
         )
         logger.info(f"Sending planning prompt: {formatted_messages}")
@@ -264,7 +294,6 @@ If a tool already returned natural text, you may reuse it verbatim.
         if match:
             json_text = match.group(1)
             logger.info("Extracted JSON from markdown fences in planner output.")
-
 
         try:
             calls = json.loads(json_text)
@@ -352,7 +381,13 @@ class AgentService:
     async def invoke(self, message: str, document_id: Optional[str] = None, session_id: Optional[str] = None):
         if not self.initialized:
             await self.initialize()
-        result = await self.executor.execute(message, context=document_id or "")
+        
+        # Clean the context - only pass document_id if it's actually valid
+        clean_context = ""
+        if document_id and isinstance(document_id, str) and document_id.strip():
+            clean_context = document_id.strip()
+            
+        result = await self.executor.execute(message, context=clean_context)
         result["session_id"] = session_id or result.get("session_id") or str(uuid.uuid4())
         return result
 
