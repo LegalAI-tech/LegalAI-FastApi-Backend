@@ -8,24 +8,18 @@ from functools import partial
 import re
 from typing import List, Dict, Any, Optional
 import time
-
+import random
 import httpx
 import chromadb
 from huggingface_hub import hf_hub_download
-
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
-from langchain.chains import MapReduceDocumentsChain, ReduceDocumentsChain
-from langchain.chains.llm import LLMChain
-from langchain.chains.combine_documents.stuff import StuffDocumentsChain
 from langchain.text_splitter import RecursiveCharacterTextSplitter
-
 from llama_index.core import VectorStoreIndex, SimpleDirectoryReader, Document
 from llama_index.vector_stores.chroma import ChromaVectorStore
 from llama_index.embeddings.gemini import GeminiEmbedding
 from llama_index.core.vector_stores import ExactMatchFilter, MetadataFilters, VectorStoreQuery
-
 from utils.config import settings
 from utils.logger import logger
 
@@ -44,6 +38,10 @@ class RAGService:
         self.CHUNK_SIZE = 800
         self.CHUNK_OVERLAP = 150
         self.SIMILARITY_THRESHOLD = 0.3
+        
+        # Token management constants
+        self.MAX_CONTEXT_TOKENS = 8000  # Conservative limit for context
+        self.MAX_ANALYSIS_TOKENS = 20000  # For analysis operations (≈80k chars)
         
         logger.info("RAGService instantiated. Call initialize() to load models.")
 
@@ -112,7 +110,6 @@ class RAGService:
             
             self.initialized = True
             logger.info(f"RAGService core initialized successfully. DB at: {chroma_persist_dir}")
-
         except Exception as e:
             logger.error(
                 f"FATAL: Failed to initialize RAG service: {e}\n{traceback.format_exc()}"
@@ -152,7 +149,8 @@ class RAGService:
             # Use ChromaDB's native get method with where filter
             results = self.chroma_collection.get(
                 where={"document_id": document_id},
-                include=["metadatas"]
+                include=["metadatas"],
+                limit=1
             )
             count = len(results["ids"])
             logger.info(f"DEBUG: Document {document_id} has {count} chunks")
@@ -160,6 +158,116 @@ class RAGService:
         except Exception as e:
             logger.error(f"Error counting chunks for document {document_id}: {e}")
             return 0
+
+    def _select_representative_chunks(self, nodes: List, target_count: int) -> List:
+        """Select representative chunks for medium-sized documents using diversity sampling."""
+        if len(nodes) <= target_count:
+            return nodes
+        
+        # Sort by length to prioritize more informative chunks
+        sorted_nodes = sorted(nodes, key=lambda n: len(n.get_content()), reverse=True)
+        nodes = sorted_nodes
+        selected = []
+        
+        # Always include first and last chunks (document boundaries)
+        if len(nodes) >= 2:
+            selected.extend([nodes[0], nodes[-1]])
+            remaining_slots = target_count - 2
+            available_nodes = nodes[1:-1]
+        else:
+            remaining_slots = target_count
+            available_nodes = nodes
+        
+        if remaining_slots > 0 and available_nodes:
+            # Sample evenly distributed chunks from the middle
+            step = max(1, len(available_nodes) // remaining_slots)
+            for i in range(0, len(available_nodes), step):
+                if len(selected) >= target_count:
+                    break
+                selected.append(available_nodes[i])
+        
+        logger.info(f"Selected {len(selected)} representative chunks from {len(nodes)} total")
+        return selected[:target_count]
+
+    def _intelligent_sampling(self, nodes: List, target_count: int) -> List:
+        """Intelligent sampling for large documents using section-based approach."""
+        if len(nodes) <= target_count:
+            return nodes
+        
+        # Sort by content length to prioritize richer chunks
+        sorted_nodes = sorted(nodes, key=lambda n: len(n.get_content()), reverse=True)
+        nodes = sorted_nodes
+        selected = []
+        
+        # Section-based sampling: beginning, middle, end
+        sections = 3
+        nodes_per_section = target_count // sections
+        remainder = target_count % sections
+        
+        section_size = len(nodes) // sections
+        
+        # Beginning section
+        beginning_count = nodes_per_section + (1 if remainder > 0 else 0)
+        selected.extend(nodes[:min(beginning_count, section_size)])
+        
+        # Middle section
+        middle_start = section_size
+        middle_end = section_size * 2
+        middle_count = nodes_per_section + (1 if remainder > 1 else 0)
+        middle_nodes = nodes[middle_start:middle_end]
+        if middle_nodes:
+            step = max(1, len(middle_nodes) // middle_count) if middle_count > 0 else 1
+            for i in range(0, len(middle_nodes), step):
+                if len(selected) >= target_count - nodes_per_section:
+                    break
+                selected.append(middle_nodes[i])
+        
+        # End section
+        end_start = section_size * 2
+        end_nodes = nodes[end_start:]
+        remaining_slots = target_count - len(selected)
+        if end_nodes and remaining_slots > 0:
+            step = max(1, len(end_nodes) // remaining_slots)
+            for i in range(0, len(end_nodes), step):
+                if len(selected) >= target_count:
+                    break
+                selected.append(end_nodes[i])
+        
+        logger.info(f"Intelligently sampled {len(selected)} chunks from {len(nodes)} using section-based approach")
+        return selected[:target_count]
+
+    def _extract_document_sections(self, nodes: List) -> Dict[str, List]:
+        """Extract logical sections from document nodes based on content patterns."""
+        sections = {
+            "introduction": [],
+            "main_content": [],
+            "conclusion": []
+        }
+        
+        # Simple heuristic: first 20% = intro, last 20% = conclusion, middle = main
+        total_nodes = len(nodes)
+        intro_end = max(1, int(total_nodes * 0.2))
+        conclusion_start = max(intro_end + 1, int(total_nodes * 0.8))
+        
+        sections["introduction"] = nodes[:intro_end]
+        sections["main_content"] = nodes[intro_end:conclusion_start]
+        sections["conclusion"] = nodes[conclusion_start:]
+        
+        return sections
+
+    def _trim_content_to_token_limit(self, content: str, max_tokens: int) -> str:
+        """Trim content to approximate token limit (1 token ≈ 4 chars)."""
+        max_chars = max_tokens * 4
+        if len(content) <= max_chars:
+            return content
+        
+        trimmed = content[:max_chars]
+        # Try to cut at a sentence boundary
+        last_period = trimmed.rfind('.')
+        if last_period > max_chars * 0.8:  # If we can cut reasonably close to the limit
+            trimmed = trimmed[:last_period + 1]
+        
+        return trimmed + "\n...[Content trimmed for analysis]"
 
     async def _download_with_retry(self, repo_id: str, filename: str, max_retries: int = 3) -> str:
         """Download file from HF Hub with retry logic."""
@@ -194,13 +302,10 @@ class RAGService:
             
             all_files = api.list_repo_files(repo_id=repo_id, repo_type="dataset")
             files_in_repo = [f for f in all_files if f.startswith("uploads/")]
-
             if not files_in_repo:
                 logger.info("No documents found in Hub dataset to re-index.")
                 return
-
             logger.info(f"Found {len(files_in_repo)} files in Hub dataset")
-
             for file_path_in_repo in files_in_repo:
                 filename = Path(file_path_in_repo).name
                 
@@ -214,7 +319,6 @@ class RAGService:
                 if results["ids"]:
                     logger.info(f"Skipping '{filename}', already indexed")
                     continue
-
                 logger.info(f"Re-indexing: '{filename}'")
                 
                 # Download with retry
@@ -231,12 +335,10 @@ class RAGService:
         """Manual ingestion of a local file."""
         document_id = str(uuid.uuid4())
         logger.info(f"Manual ingestion of '{filename}' (ID: {document_id})")
-
         try:
             # Load raw documents
             docs = SimpleDirectoryReader(input_files=[file_path]).load_data()
             logger.info(f"DEBUG: Loaded {len(docs)} docs from {filename}")
-
             # Convert to plain text and build metadata
             all_chunks = []
             all_chunk_metas = []
@@ -246,7 +348,6 @@ class RAGService:
                 chunk_size=self.CHUNK_SIZE,
                 chunk_overlap=self.CHUNK_OVERLAP
             )
-
             for doc_idx, doc in enumerate(docs):
                 text = doc.get_content()
                 base_meta = {
@@ -271,19 +372,13 @@ class RAGService:
                     })
                     all_chunks.append(chunk)
                     all_chunk_metas.append(chunk_meta)
-
             if not all_chunks:
                 raise RuntimeError("No chunks produced during manual splitting.")
-
             logger.info(f"DEBUG: Total chunks created: {len(all_chunks)}")
-
-            # Generate embeddings
+            # Generate embeddings - OPTIMIZED: Direct async call
             logger.info("DEBUG: Generating embeddings...")
-            embeddings = await asyncio.get_running_loop().run_in_executor(
-                None, lambda: self._embed_texts(all_chunks)
-            )
+            embeddings = await self._embed_texts(all_chunks)
             logger.info(f"DEBUG: Generated {len(embeddings)} embeddings")
-
             # Insert into ChromaDB collection directly
             ids = [m["chunk_id"] for m in all_chunk_metas]
             logger.info("DEBUG: Inserting into ChromaDB...")
@@ -294,13 +389,11 @@ class RAGService:
                 ids=ids,
                 embeddings=embeddings
             )
-
             # Verify insertion
             final_count = self._get_document_chunk_count(document_id)
             logger.info(f"Manually ingested '{filename}': {final_count} chunks (ID: {document_id})")
             
             return document_id
-
         except Exception as e:
             logger.error(f"Manual ingestion failed for {filename}: {e}", exc_info=True)
             raise
@@ -343,9 +436,7 @@ class RAGService:
             with tempfile.NamedTemporaryFile(delete=False, suffix=Path(filename).suffix) as tmp:
                 tmp.write(content)
                 tmp_path = tmp.name
-
             logger.info(f"DEBUG: Saved to temp file: {tmp_path}")
-
             # Load documents
             def load_docs(path):
                 try:
@@ -356,10 +447,8 @@ class RAGService:
                 except Exception as e:
                     logger.error(f"DEBUG: Error in load_docs: {e}")
                     raise
-
             documents = await asyncio.get_running_loop().run_in_executor(None, load_docs, tmp_path)
             logger.info(f"DEBUG: Loaded {len(documents)} documents successfully")
-
             # Manual chunking and embedding
             all_chunks = []
             all_chunk_metas = []
@@ -368,7 +457,6 @@ class RAGService:
                 chunk_size=self.CHUNK_SIZE,
                 chunk_overlap=self.CHUNK_OVERLAP
             )
-
             for doc_idx, doc in enumerate(documents):
                 text = doc.get_content()
                 base_meta = {
@@ -392,16 +480,12 @@ class RAGService:
                     })
                     all_chunks.append(chunk)
                     all_chunk_metas.append(chunk_meta)
-
             if not all_chunks:
                 raise RuntimeError("No chunks produced during manual splitting.")
-
             logger.info(f"DEBUG: Total chunks to embed: {len(all_chunks)}")
-
-            # Generate embeddings
+            # Generate embeddings - OPTIMIZED: Direct async call
             embeddings = await self._embed_texts(all_chunks)
             logger.info(f"DEBUG: Generated embeddings for {len(embeddings)} chunks")
-
             # Insert into ChromaDB directly
             ids = [m["chunk_id"] for m in all_chunk_metas]
             self.chroma_collection.add(
@@ -411,7 +495,6 @@ class RAGService:
                 embeddings=embeddings
             )
             logger.info("DEBUG: Successfully inserted chunks into ChromaDB")
-
             # Verify and log statistics
             chunk_count = self._get_document_chunk_count(document_id)
             total_chars = sum(len(chunk) for chunk in all_chunks)
@@ -420,7 +503,6 @@ class RAGService:
             logger.info(f"DEBUG: - Total characters: {total_chars}")
             logger.info(f"DEBUG: - Chunks in vector store: {chunk_count}")
             logger.info(f"DEBUG: - Expected chunks: {len(all_chunks)}")
-
             if chunk_count != len(all_chunks):
                 logger.error(f"DEBUG: Chunk count mismatch! Expected {len(all_chunks)}, got {chunk_count}")
             
@@ -510,14 +592,13 @@ class RAGService:
             # Prepare context with token management
             contexts = []
             total_tokens = 0
-            max_context_tokens = 8000  # Conservative limit for context
             
             for node in nodes:
                 content = node.get_content()
                 # Rough token estimation (1 token ≈ 4 chars)
                 estimated_tokens = len(content) // 4
                 
-                if total_tokens + estimated_tokens > max_context_tokens:
+                if total_tokens + estimated_tokens > self.MAX_CONTEXT_TOKENS:
                     logger.info(f"Context limit reached, using {len(contexts)} of {len(nodes)} chunks")
                     break
                 
@@ -577,7 +658,7 @@ class RAGService:
             }
 
     async def get_suggestions_for_document(self, document_id: str) -> str:
-        """Generate document analysis with balanced processing."""
+        """Generate document analysis using hybrid approach based on document size."""
         if not self.initialized: 
             return "Error: Analysis service not initialized."
         
@@ -591,8 +672,23 @@ class RAGService:
             if chunk_count == 0:
                 return "Error: Could not retrieve document content for analysis. The document may still be processing."
             
-            # Retrieve chunks for analysis (conservative limit)
-            similarity_top_k = min(chunk_count, 15)  # Balanced limit for analysis
+            # Retrieve chunks for analysis based on document size
+            if chunk_count <= 6:
+                # Tier 1: Small documents - retrieve all chunks
+                similarity_top_k = chunk_count
+                tier = "small"
+                logger.info("Using Tier 1: Direct analysis for small document")
+            elif chunk_count <= 20:
+                # Tier 2: Medium documents - use representative sampling
+                similarity_top_k = min(15, chunk_count)
+                tier = "medium"
+                logger.info("Using Tier 2: Representative sampling for medium document")
+            else:
+                # Tier 3: Large documents - use intelligent sampling
+                similarity_top_k = min(18, chunk_count)
+                tier = "large"
+                logger.info("Using Tier 3: Intelligent sampling for large document")
+            
             query_result = self.vector_store.query(
                 VectorStoreQuery(
                     filters=MetadataFilters(
@@ -608,81 +704,157 @@ class RAGService:
             nodes = query_result.nodes
             logger.info(f"Retrieved {len(nodes)} chunks for analysis")
             
-            # Balanced analysis approach
-            if chunk_count <= 4:
-                # Small document: direct analysis
-                logger.info("Using direct analysis for small document")
-                
+            # Apply hybrid analysis approach based on document size
+            if chunk_count <= 6:
+                # Tier 1: Small document - direct analysis
                 full_content = "\n\n".join([node.get_content() for node in nodes])
                 
                 # Token management for direct analysis
-                if len(full_content) > 20000:  # Rough character limit
-                    full_content = full_content[:20000] + "\n...[Content truncated for analysis]"
+                full_content = self._trim_content_to_token_limit(full_content, self.MAX_ANALYSIS_TOKENS)
                 
-                direct_prompt = ChatPromptTemplate.from_template(
-                    "You are 'Nyay Mitra', an expert legal AI assistant from India. "
-                    "Analyze this legal document and provide structured insights.\n\n"
-                    "**INSTRUCTIONS:**\n"
-                    "1. DO NOT provide legal advice or predict outcomes.\n"
-                    "2. Structure your response with: '### Document Summary', '### Key Information', and '### General Observations'.\n"
-                    "3. Start with: '**Disclaimer:** This analysis is for informational purposes only. Consult a qualified legal professional.'\n\n"
-                    "Document Content:\n{content}"
-                )
+                analysis = await self._direct_analysis(full_content)
                 
-                direct_chain = direct_prompt | self.pro_llm | StrOutputParser()
-                analysis = await direct_chain.ainvoke({"content": full_content})
+            elif chunk_count <= 20:
+                # Tier 2: Medium document - representative sampling + summarization
+                selected_nodes = self._select_representative_chunks(nodes, target_count=10)
+                analysis = await self._summarization_analysis(selected_nodes)
                 
             else:
-                # Larger document: map-reduce with balanced processing
-                logger.info("Using map-reduce analysis for larger document")
-                
-                # Convert nodes to documents
-                docs = [
-                    Document(page_content=node.get_content(), metadata=node.metadata) 
-                    for node in nodes
-                ]
-                
-                # Map step: summarize each chunk
-                map_prompt = ChatPromptTemplate.from_template(
-                    "Summarize the key legal points and important information from this document section. "
-                    "Focus on facts, parties, legal issues, dates, and procedural matters:\n\n{page_content}"
-                )
-                map_chain = LLMChain(llm=self.flash_llm, prompt=map_prompt)  # Use flash for map step
-                
-                # Reduce step: combine summaries
-                reduce_prompt = ChatPromptTemplate.from_template(
-                    "You are 'Nyay Mitra', an expert legal AI assistant from India. "
-                    "Combine these document summaries into a coherent analysis report.\n\n"
-                    "**INSTRUCTIONS:**\n"
-                    "1. DO NOT provide legal advice or predict specific outcomes.\n"
-                    "2. Structure with: '### Document Summary', '### Key Information', and '### General Observations'.\n"
-                    "3. Start with: '**Disclaimer:** This analysis is for informational purposes only. Consult a qualified legal professional.'\n\n"
-                    "Document summaries:\n{page_content}"
-                )
-                reduce_chain = LLMChain(llm=self.pro_llm, prompt=reduce_prompt)
-                
-                # Combine chains
-                combine_documents_chain = StuffDocumentsChain(
-                    llm_chain=reduce_chain, 
-                    document_variable_name="page_content"
-                )
-                
-                map_reduce_chain = ReduceDocumentsChain(
-                    combine_documents_chain=combine_documents_chain,
-                    collapse_documents_chain=combine_documents_chain,
-                    token_max=10000,  # Balanced token limit
-                )
-                
-                analysis = await map_reduce_chain.arun(docs)
+                # Tier 3: Large document - intelligent sampling + section-based analysis
+                selected_nodes = self._intelligent_sampling(nodes, target_count=15)
+                analysis = await self._section_based_analysis(selected_nodes)
             
             analysis_time = round(time.time() - start_time, 2)
-            logger.info(f"Document analysis completed in {analysis_time}s")
+            logger.info(f"Document analysis completed in {analysis_time}s using {len(selected_nodes if chunk_count > 6 else nodes)} chunks")
             
             return analysis
             
         except Exception as e:
             logger.error(f"Error during suggestion generation: {e}\n{traceback.format_exc()}")
             return "An internal error occurred during document analysis. Please try again later."
+
+    async def _direct_analysis(self, content: str) -> str:
+        """Direct analysis for small documents."""
+        direct_prompt = ChatPromptTemplate.from_template(
+            "You are 'Nyay Mitra', an expert legal AI assistant from India. "
+            "Analyze this legal document and provide structured insights.\n\n"
+            "**INSTRUCTIONS:**\n"
+            "1. DO NOT provide legal advice or predict outcomes.\n"
+            "2. Structure your response with: '### Document Summary', '### Key Information', and '### General Observations'.\n"
+            "3. Start with: '**Disclaimer:** This analysis is for informational purposes only. Consult a qualified legal professional.'\n\n"
+            "Document Content:\n{content}"
+        )
+        
+        direct_chain = direct_prompt | self.pro_llm | StrOutputParser()
+        return await direct_chain.ainvoke({"content": content})
+
+    async def _summarization_analysis(self, selected_nodes: List) -> str:
+        """Summarization-based analysis for medium documents."""
+        # First, create summaries of key chunks
+        summaries = []
+        
+        summarize_prompt = ChatPromptTemplate.from_template(
+            "Summarize the key legal points, facts, parties, dates, and important information "
+            "from this document section. Be concise but comprehensive:\n\n{content}"
+        )
+        summarize_chain = summarize_prompt | self.flash_llm | StrOutputParser()
+        
+        # Process chunks in batches to avoid overwhelming the context
+        batch_size = 3
+        for i in range(0, len(selected_nodes), batch_size):
+            batch = selected_nodes[i:i + batch_size]
+            batch_content = "\n\n--- Section Divider ---\n\n".join([
+                node.get_content() for node in batch
+            ])
+            
+            # Apply token limit to batch content
+            batch_content = self._trim_content_to_token_limit(batch_content, self.MAX_CONTEXT_TOKENS)
+            
+            try:
+                summary = await summarize_chain.ainvoke({"content": batch_content})
+                summaries.append(summary)
+            except Exception as e:
+                logger.warning(f"Failed to summarize batch {i//batch_size + 1}: {e}")
+                # Fallback: use raw content truncated
+                fallback_content = batch_content[:1000] + "...[truncated]"
+                summaries.append(f"Raw content (summarization failed): {fallback_content}")
+        
+        # Combine summaries for final analysis
+        combined_summaries = "\n\n--- Summary Section ---\n\n".join(summaries)
+        
+        # Apply token limit to combined summaries
+        combined_summaries = self._trim_content_to_token_limit(combined_summaries, self.MAX_ANALYSIS_TOKENS)
+        
+        analysis_prompt = ChatPromptTemplate.from_template(
+            "You are 'Nyay Mitra', an expert legal AI assistant from India. "
+            "Analyze these document summaries and provide comprehensive insights.\n\n"
+            "**INSTRUCTIONS:**\n"
+            "1. DO NOT provide legal advice or predict specific outcomes.\n"
+            "2. Structure with: '### Document Summary', '### Key Information', and '### General Observations'.\n"
+            "3. Start with: '**Disclaimer:** This analysis is for informational purposes only. Consult a qualified legal professional.'\n\n"
+            "Document Summaries:\n{summaries}"
+        )
+        
+        analysis_chain = analysis_prompt | self.pro_llm | StrOutputParser()
+        return await analysis_chain.ainvoke({"summaries": combined_summaries})
+
+    async def _section_based_analysis(self, selected_nodes: List) -> str:
+        """Section-based analysis for large documents."""
+        # Extract logical sections
+        sections = self._extract_document_sections(selected_nodes)
+        
+        section_analyses = {}
+        
+        section_prompt = ChatPromptTemplate.from_template(
+            "Analyze this {section_type} section of a legal document. "
+            "Extract key information, parties, legal issues, and important details. "
+            "Be concise but thorough:\n\n{content}"
+        )
+        section_chain = section_prompt | self.flash_llm | StrOutputParser()
+        
+        # Analyze each section
+        for section_name, section_nodes in sections.items():
+            if not section_nodes:
+                continue
+                
+            section_content = "\n\n".join([node.get_content() for node in section_nodes])
+            
+            # Apply token limit to section content
+            section_content = self._trim_content_to_token_limit(section_content, self.MAX_CONTEXT_TOKENS)
+            
+            try:
+                section_analysis = await section_chain.ainvoke({
+                    "section_type": section_name.replace("_", " "),
+                    "content": section_content
+                })
+                section_analyses[section_name] = section_analysis
+            except Exception as e:
+                logger.warning(f"Failed to analyze {section_name} section: {e}")
+                section_analyses[section_name] = f"Analysis failed for {section_name} section"
+        
+        # Combine section analyses
+        combined_analysis = "\n\n--- Section Analysis ---\n\n".join([
+            f"**{section_name.replace('_', ' ').title()}:**\n{analysis}"
+            for section_name, analysis in section_analyses.items()
+        ])
+        
+        # Apply token limit to combined analysis
+        combined_analysis = self._trim_content_to_token_limit(combined_analysis, self.MAX_ANALYSIS_TOKENS)
+        
+        # Final comprehensive analysis
+        final_prompt = ChatPromptTemplate.from_template(
+            "You are 'Nyay Mitra', an expert legal AI assistant from India. "
+            "Synthesize these section analyses into a comprehensive document analysis.\n\n"
+            "**INSTRUCTIONS:**\n"
+            "1. DO NOT provide legal advice or predict specific outcomes.\n"
+            "2. Structure with: '### Document Summary', '### Key Information', and '### General Observations'.\n"
+            "3. Start with: '**Disclaimer:** This analysis is for informational purposes only. Consult a qualified legal professional.'\n"
+            "4. Ensure coherent flow between sections.\n\n"
+            "Section Analyses:\n{section_analyses}"
+        )
+        
+        final_chain = final_prompt | self.pro_llm | StrOutputParser()
+        return await final_chain.ainvoke({"section_analyses": combined_analysis})
 
 # Global instance
 rag_service = RAGService()
