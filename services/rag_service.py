@@ -789,7 +789,7 @@ class RAGService:
             "Analyze these document summaries and provide comprehensive insights.\n\n"
             "**INSTRUCTIONS:**\n"
             "1. DO NOT provide legal advice or predict specific outcomes.\n"
-            "2. Structure with: '### Document Summary', '### Key Information', and '### General Observations'.\n"
+            "2. Structure with: '### Document Summary', '### Key Information', and '### General Observations & Suggestions'.\n"
             "3. Start with: '**Disclaimer:** This analysis is for informational purposes only. Consult a qualified legal professional.'\n\n"
             "Document Summaries:\n{summaries}"
         )
@@ -846,7 +846,7 @@ class RAGService:
             "Synthesize these section analyses into a comprehensive document analysis.\n\n"
             "**INSTRUCTIONS:**\n"
             "1. DO NOT provide legal advice or predict specific outcomes.\n"
-            "2. Structure with: '### Document Summary', '### Key Information', and '### General Observations'.\n"
+            "2. Structure with: '### Document Summary', '### Key Information', and '### General Observations & Suggestions'.\n"
             "3. Start with: '**Disclaimer:** This analysis is for informational purposes only. Consult a qualified legal professional.'\n"
             "4. Ensure coherent flow between sections.\n\n"
             "Section Analyses:\n{section_analyses}"

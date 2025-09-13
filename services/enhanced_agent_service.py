@@ -30,7 +30,7 @@ class GeneralChatTool(AsyncAgentTool):
     def __init__(self):
         super().__init__(
             "general_chat",
-            "Answer general questions.",
+            "Answer general questions as an Legal AI.",
             '{"user_question": "str"}'
         )
 
@@ -254,6 +254,10 @@ CRITICAL RULES FOR TOOL SELECTION:
 4. If context has document_id AND user has multiple questions: use "batch_questions"
 5. For translation: use "translate_text"
 6. For document generation: use "generate_document"
+7. For document metadata/info: use "get_document_info"
+8. For listing templates: use "get_available_templates"
+9. For supported languages: use "get_supported_languages"
+10. For system status: use "get_system_status"
 
 NEVER use rag_chat, document_analysis, or batch_questions without a valid document_id in context.
 
@@ -261,11 +265,15 @@ Examples:
 Context empty: [{{"tool":"general_chat","params":{{"user_question":"What is IPC 420"}}}}]
 Context with doc: [{{"tool":"rag_chat","params":{{"document_id":"1234","question":"What does this document say about X?"}}}}]
 Analysis request: [{{"tool":"document_analysis","params":{{"document_id":"1234"}}}}]
+Document info: [{"tool":"get_document_info","params":{"document_id":"1234"}}]
+List templates: [{"tool":"get_available_templates","params":{}}]
+Supported languages: [{"tool":"get_supported_languages","params":{}}]
+System status: [{"tool":"get_system_status","params":{}}]
 
 Respond now:
 """)
         self.integration_prompt = ChatPromptTemplate.from_template("""
-You are Nyay Mitra. Synthesize the following tool results into one helpful response.
+You are 'Nyay Mitra', an expert legal AI assistant from India. Synthesize the following tool results into one helpful response.
 
 User Request: {user_input}
 Tool Results:

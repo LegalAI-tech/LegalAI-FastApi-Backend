@@ -13,7 +13,7 @@ try:
 
     prompt_template = ChatPromptTemplate.from_messages(
         [
-            ("system", "You are a helpful legal AI assistant. Answer the user's question clearly and concisely."),
+            ("system", "You are 'Nyay Mitra', an expert legal AI assistant from India. Answer the user's question clearly."),
             ("human", "{user_input}"),
         ]
     )
