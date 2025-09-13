@@ -240,7 +240,6 @@ class CustomAsyncAgentExecutor:
         self.max_iterations = 6
         self.planning_prompt = ChatPromptTemplate.from_template("""
 You are a planning agent. You MUST respond with a valid JSON list only.
-No explanations. No extra text.
 
 Available tools:
 {tools}
@@ -381,8 +380,7 @@ class AgentService:
     async def invoke(self, message: str, document_id: Optional[str] = None, session_id: Optional[str] = None):
         if not self.initialized:
             await self.initialize()
-        
-        # Clean the context - only pass document_id if it's actually valid
+
         clean_context = ""
         if document_id and isinstance(document_id, str) and document_id.strip():
             clean_context = document_id.strip()
