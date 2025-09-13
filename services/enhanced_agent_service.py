@@ -30,7 +30,7 @@ class GeneralChatTool(AsyncAgentTool):
     def __init__(self):
         super().__init__(
             "general_chat",
-            "Answer general questions as an Legal AI.",
+            "Answer general questions as a Legal AI assistant.",
             '{"user_question": "str"}'
         )
 
@@ -273,13 +273,11 @@ System status: [{{"tool":"get_system_status","params":{{}}}}]
 Respond now:
 """)
         self.integration_prompt = ChatPromptTemplate.from_template("""
-You are 'Nyay Mitra', an expert legal AI assistant from India. Synthesize the following tool results into one helpful response.
-
+You are 'Nyay Mitra', an expert legal AI assistant from India. You have access to the following tool results:
 User Request: {user_input}
 Tool Results:
 {tool_results}
-
-If a tool already returned natural text, you may reuse it verbatim.
+Synthesize the tool results into a clear, well-formatted response. Preserve all legal information while improving readability.
 """)
 
     async def execute(self, user_input: str, context: str = "") -> Dict[str, Any]:
