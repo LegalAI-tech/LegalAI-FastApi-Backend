@@ -265,10 +265,10 @@ Examples:
 Context empty: [{{"tool":"general_chat","params":{{"user_question":"What is IPC 420"}}}}]
 Context with doc: [{{"tool":"rag_chat","params":{{"document_id":"1234","question":"What does this document say about X?"}}}}]
 Analysis request: [{{"tool":"document_analysis","params":{{"document_id":"1234"}}}}]
-Document info: [{"tool":"get_document_info","params":{"document_id":"1234"}}]
-List templates: [{"tool":"get_available_templates","params":{}}]
-Supported languages: [{"tool":"get_supported_languages","params":{}}]
-System status: [{"tool":"get_system_status","params":{}}]
+Document info: [{{"tool":"get_document_info","params":{{"document_id":"1234"}}}}]
+List templates: [{{"tool":"get_available_templates","params":{{}}}}]
+Supported languages: [{{"tool":"get_supported_languages","params":{{}}}}]
+System status: [{{"tool":"get_system_status","params":{{}}}}]
 
 Respond now:
 """)
