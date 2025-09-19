@@ -148,7 +148,7 @@ class TranslateTool(AsyncAgentTool):
 
     async def execute(self, params: Dict[str, Any]) -> str:
         text = params.get("text", "")
-        src = params.get("source_lang", "")
+        src = params.get("source_lang", "en")
         tgt = params.get("target_lang", "")
         if not text or not src or not tgt:
             return "Error: text, source_lang, and target_lang are required."
@@ -239,7 +239,7 @@ class CustomAsyncAgentExecutor:
         self.tools = {t.name: t for t in tools}
         self.max_iterations = 6
         self.planning_prompt = ChatPromptTemplate.from_template("""
-You are a planning agent. You MUST respond with a valid JSON list only.
+You are a planning agent. Analyze the user request and create a logical sequence of tool calls if required. Respond with a valid JSON list of tool calls.
 
 Available tools:
 {tools}
@@ -247,28 +247,20 @@ Available tools:
 User request: {user_input}
 Context (document_id): {context}
 
-CRITICAL RULES FOR TOOL SELECTION:
-1. If context is EMPTY or NULL: ALWAYS use "general_chat"
-2. If context has document_id AND user wants analysis/summary/overview: use "document_analysis" 
+Tool Selection Rules:
+1. No context → "general_chat"
+2. If context has document_id AND user wants analysis/summary/overview: use "document_analysis"
 3. If context has document_id AND user asks specific questions: use "rag_chat"
 4. If context has document_id AND user has multiple questions: use "batch_questions"
-5. For translation: use "translate_text"
-6. For document generation: use "generate_document"
-7. For document metadata/info: use "get_document_info"
-8. For listing templates: use "get_available_templates"
-9. For supported languages: use "get_supported_languages"
-10. For system status: use "get_system_status"
+5. Translation → "translate_text"
+6. Other tools: "generate_document", "get_document_info", "get_available_templates", "get_supported_languages", "get_system_status"
 
-NEVER use rag_chat, document_analysis, or batch_questions without a valid document_id in context.
+**CRITICAL**: NEVER use rag_chat, document_analysis, or batch_questions without a valid document_id in context.
 
 Examples:
-Context empty: [{{"tool":"general_chat","params":{{"user_question":"What is IPC 420"}}}}]
-Context with doc: [{{"tool":"rag_chat","params":{{"document_id":"1234","question":"What does this document say about X?"}}}}]
-Analysis request: [{{"tool":"document_analysis","params":{{"document_id":"1234"}}}}]
-Document info: [{{"tool":"get_document_info","params":{{"document_id":"1234"}}}}]
-List templates: [{{"tool":"get_available_templates","params":{{}}}}]
-Supported languages: [{{"tool":"get_supported_languages","params":{{}}}}]
-System status: [{{"tool":"get_system_status","params":{{}}}}]
+- No context: [{{"tool":"general_chat","params":{{"user_question":"What is IPC 420"}}}}]
+- Specific Q with doc: [{{"tool":"rag_chat","params":{{"document_id":"1234","question":"What does this document say about X?"}}}}]
+- Analysis with doc: [{{"tool":"document_analysis","params":{{"document_id":"1234"}}}}]
 
 Respond now:
 """)
