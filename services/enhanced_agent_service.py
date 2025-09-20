@@ -439,7 +439,7 @@ class AgentService:
             """Clean language code, return 'en' for invalid values"""
             if not lang_code or lang_code.lower() in ["string", "none", "null", "undefined", ""]:
                 return "en"
-            if lang_code not in INSTALLED_LANGUAGES:
+            if lang_code not in _INSTALLED_LANGUAGES:
                 logger.warning(f"Language '{lang_code}' not supported, defaulting to English")
                 return "en"
             return lang_code
