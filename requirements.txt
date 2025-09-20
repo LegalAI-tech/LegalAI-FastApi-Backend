@@ -31,3 +31,6 @@ Jinja2==3.1.4
 # --- Utilities ---
 pydantic-settings==2.2.1
 python-multipart==0.0.9
+
+# --- Language Detection ---
+langdetect==1.0.9

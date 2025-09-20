@@ -246,6 +246,7 @@ Available tools:
 
 User request: {user_input}
 Context (document_id): {context}
+Language Context: Input={input_lang}, Output={output_lang}
 
 Tool Selection Rules:
 1. No context → "general_chat"
@@ -257,27 +258,37 @@ Tool Selection Rules:
 
 **CRITICAL**: NEVER use rag_chat, document_analysis, or batch_questions without a valid document_id in context.
 
+**MULTI-STEP PROCESSING**: For queries like "summarize and translate", create multiple tool calls:
+- First: document_analysis or rag_chat (for content)
+- Then: translate_text (for translation)
+
 Examples:
 - No context: [{{"tool":"general_chat","params":{{"user_question":"What is IPC 420"}}}}]
 - Specific Q with doc: [{{"tool":"rag_chat","params":{{"document_id":"1234","question":"What does this document say about X?"}}}}]
 - Analysis with doc: [{{"tool":"document_analysis","params":{{"document_id":"1234"}}}}]
+- Summarize + translate: [{{"tool":"document_analysis","params":{{"document_id":"1234"}}}}, {{"tool":"translate_text","params":{{"text":"RESULT_FROM_PREVIOUS","source_lang":"en","target_lang":"hi"}}}}]
 
 Respond now:
 """)
         self.integration_prompt = ChatPromptTemplate.from_template("""
 You are 'Nyay Mitra', an expert legal AI assistant from India. You have access to the following tool results:
 User Request: {user_input}
+Target Output Language: {output_lang}
 Tool Results:
 {tool_results}
+
 Synthesize the tool results into a clear, well-formatted response. Preserve all legal information while improving readability.
+If the target output language is not English and translation hasn't been performed, note that translation services may be available.
 """)
 
-    async def execute(self, user_input: str, context: str = "") -> Dict[str, Any]:
+    async def execute(self, user_input: str, context: str = "", input_lang: str = "en", output_lang: str = "en") -> Dict[str, Any]:
         tools_desc = "\n".join(f"- {n}: {t.description}" for n, t in self.tools.items())
         formatted_messages = self.planning_prompt.format_messages(
             tools=tools_desc,
             user_input=user_input,
             context=context or "EMPTY",
+            input_lang=input_lang,
+            output_lang=output_lang,
             max_iter=self.max_iterations,
         )
         logger.info(f"Sending planning prompt: {formatted_messages}")
@@ -301,6 +312,8 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             calls = [{"tool": "general_chat", "params": {"user_question": user_input}}]
 
         results, used, intermediate = [], [], []
+        translation_performed = False
+        
         for call in calls[: self.max_iterations]:
             name = call.get("tool")
             params = call.get("params", {})
@@ -308,11 +321,23 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             if not tool:
                 logger.error(f"Unknown tool: {name}")
                 continue
+                
+            # Handle chaining: Replace RESULT_FROM_PREVIOUS with actual previous result
+            if params.get("text") == "RESULT_FROM_PREVIOUS" and results:
+                last_result = results[-1]["result"]
+                if isinstance(last_result, dict) and "answer" in last_result:
+                    params["text"] = last_result["answer"]
+                else:
+                    params["text"] = str(last_result)
+                    
             try:
                 res = await tool.execute(params)
+                if name == "translate_text":
+                    translation_performed = True
             except Exception as e:
                 logger.error(f"Tool {name} failed: {e}")
                 res = f"Error executing {name}: {e}"
+                
             results.append({"tool": name, "result": res})
             used.append(name)
             intermediate.append({"tool": name, "params": params, "result": res})
@@ -321,10 +346,27 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
         integration = await self.llm.ainvoke(
             self.integration_prompt.format_messages(
                 user_input=user_input,
+                output_lang=output_lang,
                 tool_results=tool_text
             )
         )
         final_resp = integration.content.strip() if integration and integration.content else self._fallback(results)
+
+        # Auto-translate final response if needed and not already translated
+        if not translation_performed and input_lang != output_lang and output_lang != "en":
+            try:
+                # Check if translation languages are available
+                if input_lang in _INSTALLED_LANGUAGES and output_lang in _INSTALLED_LANGUAGES:
+                    logger.info(f"Auto-translating final response from {input_lang} to {output_lang}")
+                    translated_resp = await asyncio.get_event_loop().run_in_executor(
+                        None, translate_text, final_resp, "en", output_lang
+                    )
+                    if not translated_resp.startswith("Error:"):
+                        final_resp = translated_resp
+                        translation_performed = True
+                        used.append("translate_text")
+            except Exception as e:
+                logger.warning(f"Auto-translation failed: {e}")
 
         if any(t in ["document_analysis", "rag_chat", "batch_questions"] for t in used):
             final_resp += (
@@ -336,7 +378,9 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             "response": final_resp,
             "tools_used": used,
             "intermediate_steps": intermediate,
-            "raw_results": results
+            "raw_results": results,
+            "translation_performed": translation_performed,
+            "processing_language": "en"
         }
 
     def _fallback(self, results: List[Dict[str, Any]]) -> str:
@@ -375,15 +419,40 @@ class AgentService:
         self.executor = CustomAsyncAgentExecutor(self.llm, tools)
         self.initialized = True
 
-    async def invoke(self, message: str, document_id: Optional[str] = None, session_id: Optional[str] = None):
+    async def invoke(self, message: str, document_id: Optional[str] = None, 
+                    session_id: Optional[str] = None, input_language: Optional[str] = None, 
+                    output_language: Optional[str] = None):
         if not self.initialized:
             await self.initialize()
 
         clean_context = ""
         if document_id and isinstance(document_id, str) and document_id.strip():
             clean_context = document_id.strip()
+        
+        # Handle language parameters - default to English if not provided
+        input_lang = input_language or "en"
+        output_lang = output_language or "en"
+        
+        # Translate input message to English for better processing if needed
+        processed_message = message
+        if input_lang != "en" and input_lang in _INSTALLED_LANGUAGES:
+            try:
+                logger.info(f"Translating input from {input_lang} to English for processing")
+                translated_message = await asyncio.get_event_loop().run_in_executor(
+                    None, translate_text, message, input_lang, "en"
+                )
+                if not translated_message.startswith("Error:"):
+                    processed_message = translated_message
+                    logger.info("Input successfully translated to English for processing")
+            except Exception as e:
+                logger.warning(f"Input translation failed, using original: {e}")
             
-        result = await self.executor.execute(message, context=clean_context)
+        result = await self.executor.execute(
+            processed_message, 
+            context=clean_context, 
+            input_lang=input_lang, 
+            output_lang=output_lang
+        )
         result["session_id"] = session_id or result.get("session_id") or str(uuid.uuid4())
         return result
 
@@ -395,8 +464,8 @@ class AgentService:
             "tools": [
                 {"name": t.name, "description": t.description, "params": t.parameter_schema}
                 for t in self.executor.tools.values()
-            ],
-            "max_iterations": self.executor.max_iterations,
+            ] if self.executor else [],
+            "max_iterations": self.executor.max_iterations if self.executor else 6,
             "supported_languages": list(_INSTALLED_LANGUAGES.keys()),
             "disclaimer": "This is an AI assistant for educational purposes only. Consult a qualified legal professional."
         }
