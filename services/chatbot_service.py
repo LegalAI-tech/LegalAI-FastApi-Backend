@@ -46,7 +46,8 @@ async def get_chatbot_response(prompt: str) -> str:
 
         response = await chain.ainvoke({"user_input": prompt})
 
-        return response.text.strip()
+        response_text = response.get("text", "")
+        return response_text.strip()
 
     except Exception as e:
         logger.error(f"An error occurred while invoking the LangChain chat chain: {e}")
