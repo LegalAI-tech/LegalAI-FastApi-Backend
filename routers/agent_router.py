@@ -109,9 +109,9 @@ async def agent_chat(req: AgentChatRequest):
             if language_detection_service.initialized:
                 language_info = {}
                 
-                # Step 1: Detect input language if not provided
-                if req.input_language:
-                    # User provided input language, validate it's supported
+                # Step 1: Detect input language if not provided or invalid
+                if req.input_language and req.input_language.lower() not in ["string", "none", "", "null"]:
+                    # User provided a real language code, validate it's supported
                     available_languages = language_detection_service.get_supported_languages()
                     if req.input_language not in available_languages:
                         raise HTTPException(
@@ -126,15 +126,15 @@ async def agent_chat(req: AgentChatRequest):
                         "display_name": available_languages[req.input_language]
                     }
                 else:
-                    # Auto-detect input language
+                    # Auto-detect input language (including when input_language is "string", None, or empty)
                     detected_input = language_detection_service.detect_language(req.message)
                 
                 language_info["detected_input"] = detected_input
                 input_lang = detected_input["language"]
                 
                 # Step 2: Determine output language
-                if req.output_language:
-                    # User provided output language, validate it's supported
+                if req.output_language and req.output_language.lower() not in ["string", "none", "", "null"]:
+                    # User provided a real output language, validate it's supported
                     available_languages = language_detection_service.get_supported_languages()
                     if req.output_language not in available_languages:
                         raise HTTPException(
@@ -144,7 +144,7 @@ async def agent_chat(req: AgentChatRequest):
                     output_lang = req.output_language
                     output_method = "user_provided"
                 else:
-                    # Auto-infer output language
+                    # Auto-infer output language (including when output_language is "string", None, or empty)
                     output_lang = language_detection_service.infer_output_language(
                         req.message, 
                         detected_input["language"]
@@ -233,8 +233,8 @@ async def upload_and_chat(
             if language_detection_service.initialized:
                 language_info = {}
                 
-                # Detect input language if not provided
-                if input_language:
+                # Detect input language if not provided or invalid
+                if input_language and input_language.lower() not in ["string", "none", "", "null"]:
                     available_languages = language_detection_service.get_supported_languages()
                     if input_language not in available_languages:
                         raise HTTPException(
@@ -249,13 +249,14 @@ async def upload_and_chat(
                         "display_name": available_languages[input_language]
                     }
                 else:
+                    # Auto-detect input language (including when input_language is "string", None, or empty)
                     detected_input = language_detection_service.detect_language(initial_message)
                 
                 language_info["detected_input"] = detected_input
                 input_lang = detected_input["language"]
                 
                 # Determine output language
-                if output_language:
+                if output_language and output_language.lower() not in ["string", "none", "", "null"]:
                     available_languages = language_detection_service.get_supported_languages()
                     if output_language not in available_languages:
                         raise HTTPException(
@@ -265,6 +266,7 @@ async def upload_and_chat(
                     output_lang = output_language
                     output_method = "user_provided"
                 else:
+                    # Auto-infer output language (including when output_language is "string", None, or empty)
                     output_lang = language_detection_service.infer_output_language(
                         initial_message, 
                         detected_input["language"]
