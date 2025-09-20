@@ -239,7 +239,7 @@ class CustomAsyncAgentExecutor:
         self.tools = {t.name: t for t in tools}
         self.max_iterations = 6
         self.planning_prompt = ChatPromptTemplate.from_template("""
-You are a planning agent. Analyze the user request and create a logical sequence of tool calls if required. Respond with a valid JSON list of tool calls.
+You are a planning agent that outputs a JSON array of tool calls only. Analyze the user request and create a logical sequence of tool calls if required. 
 
 Available tools:
 {tools}
@@ -250,13 +250,11 @@ Language Context: Input={input_lang}, Output={output_lang}
 
 Tool Selection Rules:
 1. No context → "general_chat"
-2. If context has document_id AND user wants analysis/summary/overview: use "document_analysis"
-3. If context has document_id AND user asks specific questions: use "rag_chat"
-4. If context has document_id AND user has multiple questions: use "batch_questions"
+2. If context has document_id AND user wants analysis/summary/overview → "document_analysis"
+3. If context has document_id AND user asks specific questions → "rag_chat"
+4. If context has document_id AND user has multiple questions → "batch_questions"
 5. Translation → "translate_text"
 6. Other tools: "generate_document", "get_document_info", "get_available_templates", "get_supported_languages", "get_system_status"
-
-**CRITICAL**: NEVER use rag_chat, document_analysis, or batch_questions without a valid document_id in context.
 
 **MULTI-STEP PROCESSING**: For queries like "summarize and translate", create multiple tool calls:
 - First: document_analysis or rag_chat (for content)
@@ -278,7 +276,6 @@ Tool Results:
 {tool_results}
 
 Synthesize the tool results into a clear, well-formatted response. Preserve all legal information while improving readability.
-If the target output language is not English and translation hasn't been performed, note that translation services may be available.
 """)
 
     async def execute(self, user_input: str, context: str = "", input_lang: str = "en", output_lang: str = "en") -> Dict[str, Any]:
@@ -343,14 +340,22 @@ If the target output language is not English and translation hasn't been perform
             intermediate.append({"tool": name, "params": params, "result": res})
 
         tool_text = "\n---\n".join(f"{r['tool']}: {r['result']}" for r in results)
-        integration = await self.llm.ainvoke(
-            self.integration_prompt.format_messages(
-                user_input=user_input,
-                output_lang=output_lang,
-                tool_results=tool_text
+        
+        if translation_performed and output_lang != "en":
+            # Return only the translated content
+            for result in reversed(results):
+                if result["tool"] == "translate_text":
+                    final_resp = result["result"]
+                    break
+        else:
+            integration = await self.llm.ainvoke(
+                self.integration_prompt.format_messages(
+                    user_input=user_input,
+                    output_lang=output_lang,
+                    tool_results=tool_text
+                )
             )
-        )
-        final_resp = integration.content.strip() if integration and integration.content else self._fallback(results)
+            final_resp = integration.content.strip() if integration and integration.content else self._fallback(results)
 
         # Auto-translate final response if needed and not already translated
         if not translation_performed and input_lang != output_lang and output_lang != "en":
@@ -429,9 +434,19 @@ class AgentService:
         if document_id and isinstance(document_id, str) and document_id.strip():
             clean_context = document_id.strip()
         
-        # Handle language parameters - default to English if not provided
-        input_lang = input_language or "en"
-        output_lang = output_language or "en"
+        # FIX: Clean up invalid language codes BEFORE processing
+        def clean_language_code(lang_code: Optional[str]) -> str:
+            """Clean language code, return 'en' for invalid values"""
+            if not lang_code or lang_code.lower() in ["string", "none", "null", "undefined", ""]:
+                return "en"
+            if lang_code not in INSTALLED_LANGUAGES:
+                logger.warning(f"Language '{lang_code}' not supported, defaulting to English")
+                return "en"
+            return lang_code
+
+        # Apply cleaning
+        input_lang = clean_language_code(input_language)
+        output_lang = clean_language_code(output_language)
         
         # Translate input message to English for better processing if needed
         processed_message = message

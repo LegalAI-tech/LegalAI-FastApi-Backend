@@ -1,7 +1,7 @@
 import os
+from langchaincore.chains import LLMChain
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import StrOutputParser
 
 from utils.config import settings
 from utils.logger import logger
@@ -26,9 +26,7 @@ Provide accurate legal information with appropriate citations and procedural con
         ]
     )
 
-    output_parser = StrOutputParser()
-
-    chain = prompt_template | llm | output_parser
+    chain = LLMChain(llm=llm, prompt=prompt_template, output_key="text")
 
     logger.info("LangChain chatbot components initialized successfully with Gemini.")
 
@@ -48,7 +46,7 @@ async def get_chatbot_response(prompt: str) -> str:
 
         response = await chain.ainvoke({"user_input": prompt})
 
-        return response
+        return response.text.strip()
 
     except Exception as e:
         logger.error(f"An error occurred while invoking the LangChain chat chain: {e}")
