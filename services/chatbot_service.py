@@ -1,5 +1,5 @@
 import os
-from langchaincore.chains import LLMChain
+from langchain.chains import LLMChain
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
 
