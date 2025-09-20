@@ -250,14 +250,14 @@ Language Context: Input={input_lang}, Output={output_lang}
 
 Tool Selection Rules:
 1. No context → "general_chat"
-2. If context has document_id AND user wants analysis/summary/overview → "document_analysis"
-3. If context has document_id AND user asks specific questions → "rag_chat"
+2. If context has document_id and the user requests a comprehensive document analysis (e.g., deep review, complete summary of the entire document), use "document_analysis" first.
+3. If context has document_id and the user asks specific questions or requests quick summaries, use "rag_chat" to retrieve relevant document passages and generate concise responses.
 4. If context has document_id AND user has multiple questions → "batch_questions"
 5. Translation → "translate_text"
 6. Other tools: "generate_document", "get_document_info", "get_available_templates", "get_supported_languages", "get_system_status"
 
 **MULTI-STEP PROCESSING**: For queries like "summarize and translate", create multiple tool calls:
-- First: document_analysis or rag_chat (for content)
+- First: document analysis or rag_chat (prefer rag_chat for fast, question-specific summaries) (for content)
 - Then: translate_text (for translation)
 
 Examples:
