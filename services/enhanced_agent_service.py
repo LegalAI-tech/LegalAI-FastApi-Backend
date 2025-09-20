@@ -250,7 +250,7 @@ Language Context: Input={input_lang}, Output={output_lang}
 
 Tool Selection Rules:
 1. No context → "general_chat"
-2. If context has document_id AND it is the first analysis request OR the user explicitly requests a full or detailed document analysis (e.g., "detailed analysis", "full review", "comprehensive summary") → "document_analysis"
+2. If context has document_id AND this is the first document analysis request OR the user explicitly requests a full or detailed document analysis (e.g., "detailed analysis", "full review", "comprehensive summary") → "document_analysis"
 3. If context has document_id AND the user asks for shorter summaries, overviews, or specific questions about the document → "rag_chat"
 4. If context has document_id AND user has multiple questions → "batch_questions"
 5. Translation → "translate_text"
@@ -338,7 +338,20 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             results.append({"tool": name, "result": res})
             used.append(name)
             intermediate.append({"tool": name, "params": params, "result": res})
-
+            
+            if name == "rag_chat":
+                if isinstance(res, dict) and res.get("status") == "error" and "Document ID is required" in res.get("answer", ""):
+                    logger.info("rag_chat failed due to missing document index - fallback to document_analysis.")
+                    # Prepare document_analysis params
+                    doc_id = params.get("document_id")
+                    if doc_id:
+                        doc_analysis_tool = self.tools.get("document_analysis")
+                        if doc_analysis_tool:
+                            doc_analysis_res = await doc_analysis_tool.execute({"document_id": doc_id})
+                            results.append({"tool": "document_analysis", "result": doc_analysis_res})
+                            used.append("document_analysis")
+                            intermediate.append({"tool": "document_analysis", "params": {"document_id": doc_id}, "result": doc_analysis_res})
+                            
         tool_text = "\n---\n".join(f"{r['tool']}: {r['result']}" for r in results)
         
         if translation_performed and output_lang != "en":
