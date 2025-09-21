@@ -4,6 +4,10 @@ import uuid
 from typing import Any, Dict, List, Optional
 from pathlib import Path
 import re
+from datetime import datetime, timedelta
+import logging
+
+logger = logging.getLogger(__name__)
 
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -411,6 +415,7 @@ class CustomAsyncAgentExecutor:
         self.llm = llm
         self.tools = {t.name: t for t in tools}
         self.max_iterations = 6
+        self.analyzed_docs = {}
         self.planning_prompt = ChatPromptTemplate.from_template("""
 You are a planning agent that outputs a JSON array of tool calls only. Analyze the user request and create a logical sequence of tool calls if required. 
 
@@ -458,7 +463,30 @@ CRITICAL RULES:
 
 Synthesize the tool results into a clear, well-formatted response. Preserve all legal information while improving readability.
 """)
+        
+    # ----------------------- Document Analysis Tracking -----------------------
+    def should_analyze_document(self, doc_id: str, version: int = None) -> bool:
+        """Determine if the document needs analysis."""
+        info = self.analyzed_docs.get(doc_id)
+        if not info:
+            return True
+        if version is not None and info.get("version") != version:
+            return True
+        if datetime.utcnow() - info["timestamp"] > self.analysis_expiry:
+            return True
+        return False
 
+    def record_document_analysis(self, doc_id: str, version: int = None):
+        """Mark a document as analyzed."""
+        self.analyzed_docs[doc_id] = {"timestamp": datetime.utcnow(), "version": version}
+
+    def invalidate_document_analysis(self, doc_id: str):
+        """Invalidate a previously analyzed document."""
+        if doc_id in self.analyzed_docs:
+            del self.analyzed_docs[doc_id]
+            logger.info(f"Invalidated analysis cache for document {doc_id}")
+    # --------------------------------------------------------------------------
+    
     def _extract_content_for_chaining(self, result_data: Dict) -> str:
         """Extract the right content for chaining to next tool."""
         result = result_data["result"]
@@ -532,7 +560,7 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             max_iter=self.max_iterations,
         )
         logger.info(f"Sending planning prompt: {formatted_messages}")
-    
+
         try:
             plan = await asyncio.wait_for(self.llm.ainvoke(formatted_messages), timeout=30)
         except asyncio.TimeoutError:
@@ -541,17 +569,17 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
         except Exception as e:
             logger.error(f"Planning prompt failed: {e}")
             return {"response": "Planning failed due to an error.", "tools_used": [], "intermediate_steps": [], "raw_results": [], "translation_performed": False, "processing_language": input_lang}
-    
+
         raw_content = plan.content.strip()
         logger.info(f"Received planning response: {raw_content[:200]}...")
-    
+
         # Extract JSON plan
         json_text = raw_content
         match = re.search(r"```json\s*(.*?)\s*```", raw_content, re.DOTALL | re.IGNORECASE)
         if match:
             json_text = match.group(1)
             logger.info("Extracted JSON from markdown fences in planner output.")
-    
+
         try:
             calls = json.loads(json_text)
             if not isinstance(calls, list):
@@ -559,18 +587,20 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
         except Exception as e:
             logger.warning(f"Plan parse failed: {e}. Falling back to general_chat")
             calls = [{"tool": "general_chat", "params": {"user_question": user_input}}]
-    
+
         # FORCE first call to document_analysis if context exists
         if context and calls:
             first_call = calls[0]
-            if first_call.get("tool") in ["rag_chat", "batch_questions"]:
-                logger.info("Forcing first call to 'document_analysis' for new document")
+            doc_version = first_call.get("params", {}).get("version")
+            if first_call.get("tool") in ["rag_chat", "batch_questions"] and self.should_analyze_document(context, version=doc_version):
+                logger.info(f"Forcing first call to 'document_analysis' for new document {context}")
                 first_call["tool"] = "document_analysis"
                 first_call["params"] = {"document_id": context}
-    
+                self.record_document_analysis(context, version=doc_version)
+
         results, used, intermediate = [], [], []
         translation_performed = False
-    
+
         for call in calls[: self.max_iterations]:
             name = call.get("tool")
             params = call.get("params", {})
@@ -578,16 +608,16 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             if not tool:
                 logger.error(f"Unknown tool: {name}")
                 continue
-            
+
             # Chain previous content
             if params.get("text") == "RESULT_FROM_PREVIOUS" and results:
                 params["text"] = self._extract_content_for_chaining(results[-1])
                 logger.info(f"Chaining content to {name}: {params['text'][:100]}...")
-    
+
             try:
                 # Use timeout for async tool execution
                 res = await asyncio.wait_for(tool.execute(params), timeout=30)
-    
+
                 # Auto-enqueue translation after rag_chat if needed
                 if name == "rag_chat" and isinstance(res, dict):
                     content_to_translate = self._extract_content_for_chaining({"tool": "rag_chat", "result": res})
@@ -600,24 +630,24 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
                         }
                     })
                     continue
-                
+
                 if name == "translate_text":
                     translation_performed = True
-    
+
             except asyncio.TimeoutError:
                 logger.error(f"Tool {name} timed out for params: {params}")
                 res = f"Error: Tool {name} timed out."
             except Exception as e:
                 logger.error(f"Tool {name} failed: {e}")
                 res = f"Error executing {name}: {e}"
-    
+
             results.append({"tool": name, "result": res})
             used.append(name)
             intermediate.append({"tool": name, "params": params, "result": res})
-    
+
         # Integration with fallback
         final_resp = await self._integrate_results_with_fallback(user_input, results, output_lang)
-    
+
         # Auto-translate if needed
         if not translation_performed and input_lang != output_lang and output_lang != "en":
             try:
@@ -632,18 +662,18 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
                         used.append("translate_text")
             except Exception as e:
                 logger.warning(f"Auto-translation failed: {e}")
-    
+
         # Add disclaimer if relevant
         if any(t in ["document_analysis", "rag_chat", "batch_questions"] for t in used):
             final_resp += (
                 "\n\n*This information is for educational purposes only. "
                 "Please consult a qualified legal professional.*"
             )
-    
+
         # Log fallback usage
         if any("Error:" in r.get("result", "") for r in results):
             logger.info(f"Fallback triggered for user_input={user_input[:50]}")
-    
+
         return {
             "response": final_resp,
             "tools_used": used,
@@ -652,7 +682,7 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             "translation_performed": translation_performed,
             "processing_language": input_lang
         }
-    
+
 
     async def _integrate_results_with_fallback(self, user_input: str, results: List[Dict], output_lang: str) -> str:
         """Enhanced integration with intelligent fallback logic."""
