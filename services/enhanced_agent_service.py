@@ -322,6 +322,7 @@ class TranslateTool(AsyncAgentTool):
         logger.info(f"Long text translation completed in {len(translated_parts)} chunks")
         return final_result
 
+
 class GenerateDocumentTool(AsyncAgentTool):
     def __init__(self):
         super().__init__(
@@ -439,9 +440,76 @@ User Request: {user_input}
 Target Output Language: {output_lang}
 Tool Results:
 {tool_results}
+ 
+CRITICAL RULES:
+1. If a RAG tool provided sources and content, use that content to answer the user's question - DO NOT ignore the sources
+2. If the RAG tool answer seems generic or unhelpful, focus on the sources provided to create your response
+3. If a translation was performed, present the translated version as per the user's request
+4. ONLY use information from the tool results - DO NOT add external information
+5. If no useful tool results are available, respond with "I don't have enough information to answer that."
+6. When sources are provided, create a coherent response based on that source content
 
-Synthesize the tool results into a clear, well-formatted response. Preserve all legal information while improving readability. ONLY use information from the tool results - DO NOT add external information.
+Synthesize the tool results into a clear, well-formatted response. Preserve all legal information while improving readability.
 """)
+
+    def _extract_content_for_chaining(self, result_data: Dict) -> str:
+        """Extract the right content for chaining to next tool."""
+        result = result_data["result"]
+        tool_name = result_data["tool"]
+        
+        if tool_name == "rag_chat":
+            if isinstance(result, dict):
+                answer = result.get("answer", "")
+                sources = result.get("sources", "")
+                
+                # Check if the answer is generic/unhelpful
+                generic_indicators = [
+                    "please provide",
+                    "i need",
+                    "you would like me to",
+                    "need the text",
+                    "provide me with"
+                ]
+                
+                is_generic = any(indicator in answer.lower() for indicator in generic_indicators)
+                
+                if is_generic and sources:
+                    logger.info("RAG answer appears generic, using sources for chaining")
+                    # Clean up the source format for better translation
+                    source_content = re.sub(r'Source \d+:\s*', '', sources)
+                    source_content = re.sub(r'\n---\n', ' ', source_content)
+                    source_content = re.sub(r'\.{3,}', '', source_content)  # Remove truncation dots
+                    return source_content.strip()
+                
+                return answer
+            return str(result)
+        
+        elif tool_name == "document_analysis":
+            return str(result)
+        
+        else:
+            if isinstance(result, dict) and "answer" in result:
+                return result["answer"]
+            return str(result)
+
+    def _create_summary_from_sources(self, sources: str, user_request: str) -> str:
+        """Create a direct summary from source content when RAG answer fails."""
+        # Clean up sources format
+        cleaned_sources = re.sub(r'Source \d+:\s*', '', sources)
+        cleaned_sources = re.sub(r'\n---\n', '\n\n', cleaned_sources)
+        cleaned_sources = re.sub(r'\.{3,}', '', cleaned_sources)  # Remove truncation indicators
+        
+        content = cleaned_sources.strip()
+        
+        # Try to identify document type and create appropriate summary
+        if "statement of facts" in content.lower():
+            return f"**Document Summary:**\n\nThis appears to be a legal Statement of Facts document with the following key information:\n\n{content}"
+        elif "petitioner" in content.lower() and "respondent" in content.lower():
+            return f"**Legal Case Summary:**\n\nThis document outlines a legal case with the following details:\n\n{content}"
+        elif "contract" in content.lower():
+            return f"**Contract-Related Document Summary:**\n\nThis document contains contract-related information:\n\n{content}"
+        else:
+            return f"**Document Summary:**\n\n{content}"
         
     async def execute(self, user_input: str, context: str = "", input_lang: str = "en", output_lang: str = "en") -> Dict[str, Any]:
         tools_desc = "\n".join(f"- {n}: {t.description}" for n, t in self.tools.items())
@@ -484,13 +552,10 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
                 logger.error(f"Unknown tool: {name}")
                 continue
                 
-            # Handle chaining: Replace RESULT_FROM_PREVIOUS with actual previous result
+            # Enhanced chaining: Replace RESULT_FROM_PREVIOUS with better content extraction
             if params.get("text") == "RESULT_FROM_PREVIOUS" and results:
-                last_result = results[-1]["result"]
-                if isinstance(last_result, dict) and "answer" in last_result:
-                    params["text"] = last_result["answer"]
-                else:
-                    params["text"] = str(last_result)
+                params["text"] = self._extract_content_for_chaining(results[-1])
+                logger.info(f"Chaining content to {name}: {params['text'][:100]}...")
                     
             try:
                 res = await tool.execute(params)
@@ -504,15 +569,8 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             used.append(name)
             intermediate.append({"tool": name, "params": params, "result": res})
 
-        tool_text = "\n---\n".join(f"{r['tool']}: {r['result']}" for r in results)
-        integration = await self.llm.ainvoke(
-            self.integration_prompt.format_messages(
-                user_input=user_input,
-                output_lang=output_lang,
-                tool_results=tool_text
-            )
-        )
-        final_resp = integration.content.strip() if integration and integration.content else self._fallback(results)
+        # Enhanced integration with fallback logic
+        final_resp = await self._integrate_results_with_fallback(user_input, results, output_lang)
 
         # Auto-translate final response if needed and not already translated
         if not translation_performed and input_lang != output_lang and output_lang != "en":
@@ -545,10 +603,104 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             "processing_language": "en"
         }
 
-    def _fallback(self, results: List[Dict[str, Any]]) -> str:
+    async def _integrate_results_with_fallback(self, user_input: str, results: List[Dict], output_lang: str) -> str:
+        """Enhanced integration with intelligent fallback logic."""
         if not results:
-            return "No results available."
-        return "\n".join(f"{r['tool']}: {r['result']}" for r in results)
+            return "No results were generated."
+        
+        # Check for critical errors first
+        error_results = [r for r in results if isinstance(r["result"], str) and r["result"].startswith("Error:")]
+        if error_results:
+            return f"Errors occurred: {'; '.join([r['result'] for r in error_results])}"
+        
+        # Special handling for single RAG result with problematic answer
+        if len(results) == 1 and results[0]["tool"] == "rag_chat":
+            result = results[0]["result"]
+            if isinstance(result, dict):
+                answer = result.get("answer", "")
+                sources = result.get("sources", "")
+                
+                # Check if answer is generic but sources are useful
+                generic_indicators = [
+                    "please provide",
+                    "i need",
+                    "you would like me to",
+                    "need the text",
+                    "provide me with"
+                ]
+                
+                is_generic = any(indicator in answer.lower() for indicator in generic_indicators)
+                
+                if is_generic and sources:
+                    logger.info("Using sources instead of generic RAG answer for integration")
+                    return self._create_summary_from_sources(sources, user_input)
+        
+        # Normal integration via LLM
+        tool_text = "\n---\n".join([
+            f"Tool: {r['tool']}\nResult: {r['result']}" 
+            for r in results
+        ])
+        
+        try:
+            integration_messages = self.integration_prompt.format_messages(
+                user_input=user_input,
+                output_lang=output_lang,
+                tool_results=tool_text
+            )
+            
+            integration_response = await self.llm.ainvoke(integration_messages)
+            
+            if integration_response and integration_response.content:
+                integrated = integration_response.content.strip()
+                
+                # Validate the integration - if it's still generic despite good sources, use fallback
+                if any(indicator in integrated.lower() for indicator in ["please provide", "i need", "you would like me to"]):
+                    logger.warning("Integration still produced generic response, using fallback")
+                    return self._fallback_integration(results)
+                
+                return integrated
+            else:
+                return self._fallback_integration(results)
+                
+        except Exception as e:
+            logger.error(f"Integration failed: {e}")
+            return self._fallback_integration(results)
+
+    def _fallback_integration(self, results: List[Dict]) -> str:
+        """Enhanced fallback when integration fails."""
+        if len(results) == 1:
+            result = results[0]["result"]
+            tool_name = results[0]["tool"]
+            
+            if tool_name == "rag_chat" and isinstance(result, dict):
+                sources = result.get("sources", "")
+                answer = result.get("answer", "")
+                
+                # Use sources if answer is problematic
+                generic_indicators = ["please provide", "i need", "you would like me to"]
+                if any(indicator in answer.lower() for indicator in generic_indicators) and sources:
+                    return self._create_summary_from_sources(sources, "summary request")
+                elif answer:
+                    return answer
+                else:
+                    return str(result)
+            
+            return str(result)
+        
+        # Multiple results - format them nicely
+        formatted_results = []
+        for r in results:
+            tool_display = r['tool'].replace('_', ' ').title()
+            if isinstance(r["result"], dict) and "answer" in r["result"]:
+                formatted_results.append(f"**{tool_display}:**\n{r['result']['answer']}")
+            else:
+                formatted_results.append(f"**{tool_display}:**\n{r['result']}")
+        
+        return "\n\n".join(formatted_results)
+
+    def _fallback(self, results: List[Dict[str, Any]]) -> str:
+        """Simple fallback method (kept for compatibility)."""
+        return self._fallback_integration(results)
 
 
 class AgentService:
