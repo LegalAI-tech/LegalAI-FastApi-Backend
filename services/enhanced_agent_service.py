@@ -169,6 +169,59 @@ class TranslateTool(AsyncAgentTool):
         
         return cleaned.strip()
 
+    def _condense_for_translation(self, text: str) -> str:
+        """Intelligently condense large content for translation while preserving key information."""
+        logger.info(f"Condensing large content ({len(text)} chars) for translation")
+        
+        # Extract key sections using pattern matching
+        condensed_parts = []
+        
+        # 1. Extract Summary/Overview section (high priority)
+        summary_match = re.search(r'(?i)(summary|overview|abstract)[\s:]*\n*(.*?)(?=\n\n|\n[A-Z][A-Za-z\s]*:|\n\*\*|$)', text, re.DOTALL)
+        if summary_match:
+            condensed_parts.append(f"**Summary:** {summary_match.group(2).strip()[:400]}")
+        
+        # 2. Extract Key Information/Findings (high priority)
+        key_info_match = re.search(r'(?i)(key\s*(?:information|findings|points|issues)|main\s*(?:points|issues|findings))[\s:]*\n*(.*?)(?=\n\n|\n[A-Z][A-Za-z\s]*:|\n\*\*|$)', text, re.DOTALL)
+        if key_info_match:
+            condensed_parts.append(f"**Key Information:** {key_info_match.group(2).strip()[:300]}")
+        
+        # 3. Extract Parties/Stakeholders (legal documents)
+        parties_match = re.search(r'(?i)(parties|petitioner|respondent|plaintiff|defendant|stakeholders)[\s:]*\n*(.*?)(?=\n\n|\n[A-Z][A-Za-z\s]*:|\n\*\*|$)', text, re.DOTALL)
+        if parties_match:
+            condensed_parts.append(f"**Parties:** {parties_match.group(2).strip()[:200]}")
+        
+        # 4. Extract Important Observations/Conclusions (medium priority)
+        observations_match = re.search(r'(?i)(observations|conclusions?|recommendations?)[\s:]*\n*(.*?)(?=\n\n|\n[A-Z][A-Za-z\s]*:|\n\*\*|$)', text, re.DOTALL)
+        if observations_match:
+            condensed_parts.append(f"**Observations:** {observations_match.group(2).strip()[:300]}")
+        
+        # 5. If no structured content found, extract first few meaningful paragraphs
+        if not condensed_parts:
+            # Split into paragraphs and take first meaningful ones
+            paragraphs = [p.strip() for p in text.split('\n\n') if len(p.strip()) > 50]
+            meaningful_content = []
+            char_count = 0
+            
+            for para in paragraphs[:4]:  # Max 4 paragraphs
+                if char_count + len(para) > 1000:  # Stay under 1000 chars
+                    break
+                meaningful_content.append(para)
+                char_count += len(para)
+            
+            if meaningful_content:
+                condensed_parts.append("**Document Content:**\n" + "\n\n".join(meaningful_content))
+        
+        # Combine all parts
+        result = "\n\n".join(condensed_parts)
+        
+        # Final length check and trim if necessary
+        if len(result) > 1200:
+            result = result[:1200] + "..."
+        
+        logger.info(f"Condensed to {len(result)} chars for translation")
+        return result
+
     def _is_translation_garbage(self, original: str, translated: str) -> bool:
         """Enhanced garbage detection with better patterns."""
         if not translated or len(translated.strip()) < 5:
@@ -252,8 +305,10 @@ class TranslateTool(AsyncAgentTool):
         cleaned_text = self._clean_text_for_translation(text)
         
         try:
-            # For shorter texts, translate directly
-            if len(cleaned_text) <= 1500:
+            # Smart content handling based on size
+            if len(cleaned_text) <= 800:
+                # Small content - direct translation
+                logger.info("Using direct translation for small content")
                 result = await asyncio.get_event_loop().run_in_executor(
                     None, translate_text, cleaned_text, src, tgt
                 )
@@ -265,28 +320,50 @@ class TranslateTool(AsyncAgentTool):
                     logger.warning(f"Translation quality issues: {quality_info['issues']}")
                     return f"{cleaned_text}\n\n[Note: Translation quality was poor, showing original text]"
                 
-                logger.info(f"Translation completed successfully (quality: {quality_info['quality_score']:.2f})")
+                logger.info(f"Direct translation completed successfully (quality: {quality_info['quality_score']:.2f})")
                 return result
             
+            elif len(cleaned_text) <= 2500:
+                # Medium content - efficient paragraph chunking
+                logger.info("Using paragraph-based chunking for medium content")
+                return await self._translate_medium_text(cleaned_text, src, tgt)
+            
             else:
-                # For longer texts, use sentence-based chunking
-                return await self._translate_long_text(cleaned_text, src, tgt)
+                # Large content - condense first, then translate
+                logger.info(f"Using condensation for large content ({len(cleaned_text)} chars)")
+                condensed_text = self._condense_for_translation(cleaned_text)
+                
+                result = await asyncio.get_event_loop().run_in_executor(
+                    None, translate_text, condensed_text, src, tgt
+                )
+                
+                # Quality check
+                quality_info = self._validate_translation_quality(condensed_text, result)
+                
+                if not quality_info["is_acceptable"]:
+                    logger.warning(f"Condensed translation quality issues: {quality_info['issues']}")
+                    return f"{condensed_text}\n\n[Note: Translation quality was poor, showing condensed original]"
+                
+                # Add note about condensation
+                result = f"{result}\n\n[Note: Condensed summary translated to {tgt.upper()}]"
+                logger.info(f"Condensed translation completed successfully")
+                return result
                 
         except Exception as e:
             logger.error(f"Translation failed: {e}")
             return f"{cleaned_text}\n\n[Note: Translation error occurred, showing original text]"
 
-    async def _translate_long_text(self, text: str, src: str, tgt: str) -> str:
-        """Handle long text translation with sentence-based chunking."""
-        # Split by sentences while preserving structure
-        sentences = re.split(r'([.!?]+\s+)', text)
+    async def _translate_medium_text(self, text: str, src: str, tgt: str) -> str:
+        """Handle medium text translation with efficient paragraph-based chunking."""
+        # Split by paragraphs (more efficient than sentences)
+        paragraphs = [p.strip() for p in text.split('\n\n') if p.strip()]
         translated_parts = []
         current_chunk = ""
         
-        for i, sentence in enumerate(sentences):
-            # Build chunks of reasonable size (aim for ~500 chars)
-            if len(current_chunk + sentence) < 500 or not current_chunk:
-                current_chunk += sentence
+        for paragraph in paragraphs:
+            # Build chunks of reasonable size (aim for ~600-800 chars per chunk)
+            if len(current_chunk + paragraph) < 800 or not current_chunk:
+                current_chunk += paragraph + "\n\n"
             else:
                 # Translate current chunk
                 if current_chunk.strip():
@@ -306,7 +383,7 @@ class TranslateTool(AsyncAgentTool):
                         translated_parts.append(current_chunk.strip())
                 
                 # Start new chunk
-                current_chunk = sentence
+                current_chunk = paragraph + "\n\n"
         
         # Don't forget the last chunk
         if current_chunk.strip():
@@ -322,7 +399,7 @@ class TranslateTool(AsyncAgentTool):
             except Exception:
                 translated_parts.append(current_chunk.strip())
         
-        final_result = ' '.join(translated_parts)
+        final_result = '\n\n'.join(translated_parts)
         
         # Final quality assessment
         quality_info = self._validate_translation_quality(text, final_result)
@@ -330,7 +407,7 @@ class TranslateTool(AsyncAgentTool):
             logger.warning(f"Final translation rejected due to quality issues: {quality_info['issues']}")
             return f"{text}\n\n[Note: Translation quality was poor, showing original text]"
         
-        logger.info(f"Long text translation completed in {len(translated_parts)} chunks")
+        logger.info(f"Medium text translation completed in {len(translated_parts)} chunks")
         return final_result
 
 
@@ -416,6 +493,7 @@ class CustomAsyncAgentExecutor:
         self.tools = {t.name: t for t in tools}
         self.max_iterations = 6
         self.analyzed_docs = {}
+        self.analysis_expiry = timedelta(hours=1)  # Add missing analysis_expiry
         self.planning_prompt = ChatPromptTemplate.from_template("""
 You are a planning agent that outputs a JSON array of tool calls only. Analyze the user request and create a logical sequence of tool calls if required. 
 
@@ -548,6 +626,20 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             return f"**Contract-Related Document Summary:**\n\nThis document contains contract-related information:\n\n{content}"
         else:
             return f"**Document Summary:**\n\n{content}"
+
+    def extract_summary_block(self, text: str) -> str:
+        """Extract summary block from document analysis result."""
+        # Add this helper function that was referenced but missing
+        if not text:
+            return text
+            
+        # Try to extract just the summary section if it exists
+        summary_match = re.search(r'(?i)(summary|overview)[\s:]*\n*(.*?)(?=\n\n[A-Z][A-Za-z\s]*:|$)', text, re.DOTALL)
+        if summary_match:
+            return summary_match.group(2).strip()
+        
+        # If no clear summary section, return first portion
+        return text[:2000] if len(text) > 2000 else text
         
     async def execute(self, user_input: str, context: str = "", input_lang: str = "en", output_lang: str = "en") -> Dict[str, Any]:
         tools_desc = "\n".join(f"- {n}: {t.description}" for n, t in self.tools.items())
@@ -616,10 +708,23 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
 
             try:
                 # Use timeout for async tool execution
-                res = await asyncio.wait_for(tool.execute(params), timeout=30)
-
-                # Auto-enqueue translation after rag_chat if needed
-                if name == "rag_chat" and isinstance(res, dict):
+                res = await asyncio.wait_for(tool.execute(params), timeout=90)
+                
+                # RESTORE: Auto-enqueue translation after document_analysis if output_lang != "en"
+                if name == "document_analysis" and output_lang != "en":
+                    summary_text = self.extract_summary_block(res)[:2000]  # limit length
+                    calls.append({
+                        "tool":"translate_text",
+                        "params": {
+                            "text": summary_text,
+                            "source_lang": "en",
+                            "target_lang": output_lang
+                        }
+                    })
+                    logger.info(f"Auto-enqueued translation for document_analysis result")
+                
+                # RESTORE: Auto-enqueue translation after rag_chat if needed
+                if name == "rag_chat" and isinstance(res, dict) and output_lang != "en":
                     content_to_translate = self._extract_content_for_chaining({"tool": "rag_chat", "result": res})
                     calls.append({
                         "tool": "translate_text",
@@ -629,7 +734,7 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
                             "target_lang": output_lang
                         }
                     })
-                    continue
+                    logger.info(f"Auto-enqueued translation for rag_chat result")
 
                 if name == "translate_text":
                     translation_performed = True
