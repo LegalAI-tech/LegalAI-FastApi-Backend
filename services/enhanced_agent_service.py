@@ -84,6 +84,13 @@ class RagChatTool(AsyncAgentTool):
                 "sources": "",
                 "status": "error"
             }
+            
+        # Warm-up RAG index for the first query
+        try:
+            await rag_service.answer_query(" ", doc_id)
+        except Exception as e:
+            logger.warning(f"RAG warm-up query failed: {e}")
+    
         return await rag_service.answer_query(question, doc_id)
 
 
@@ -525,17 +532,26 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             max_iter=self.max_iterations,
         )
         logger.info(f"Sending planning prompt: {formatted_messages}")
-
-        plan = await self.llm.ainvoke(formatted_messages)
+    
+        try:
+            plan = await asyncio.wait_for(self.llm.ainvoke(formatted_messages), timeout=30)
+        except asyncio.TimeoutError:
+            logger.error("Planning prompt timed out.")
+            return {"response": "Planning failed due to timeout.", "tools_used": [], "intermediate_steps": [], "raw_results": [], "translation_performed": False, "processing_language": input_lang}
+        except Exception as e:
+            logger.error(f"Planning prompt failed: {e}")
+            return {"response": "Planning failed due to an error.", "tools_used": [], "intermediate_steps": [], "raw_results": [], "translation_performed": False, "processing_language": input_lang}
+    
         raw_content = plan.content.strip()
-        logger.info(f"Received planning response: {raw_content!r}")
-
+        logger.info(f"Received planning response: {raw_content[:200]}...")
+    
+        # Extract JSON plan
         json_text = raw_content
         match = re.search(r"```json\s*(.*?)\s*```", raw_content, re.DOTALL | re.IGNORECASE)
         if match:
             json_text = match.group(1)
             logger.info("Extracted JSON from markdown fences in planner output.")
-
+    
         try:
             calls = json.loads(json_text)
             if not isinstance(calls, list):
@@ -543,10 +559,18 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
         except Exception as e:
             logger.warning(f"Plan parse failed: {e}. Falling back to general_chat")
             calls = [{"tool": "general_chat", "params": {"user_question": user_input}}]
-
+    
+        # FORCE first call to document_analysis if context exists
+        if context and calls:
+            first_call = calls[0]
+            if first_call.get("tool") in ["rag_chat", "batch_questions"]:
+                logger.info("Forcing first call to 'document_analysis' for new document")
+                first_call["tool"] = "document_analysis"
+                first_call["params"] = {"document_id": context}
+    
         results, used, intermediate = [], [], []
         translation_performed = False
-        
+    
         for call in calls[: self.max_iterations]:
             name = call.get("tool")
             params = call.get("params", {})
@@ -554,35 +578,53 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             if not tool:
                 logger.error(f"Unknown tool: {name}")
                 continue
-                
-            # Enhanced chaining: Replace RESULT_FROM_PREVIOUS with better content extraction
+            
+            # Chain previous content
             if params.get("text") == "RESULT_FROM_PREVIOUS" and results:
                 params["text"] = self._extract_content_for_chaining(results[-1])
                 logger.info(f"Chaining content to {name}: {params['text'][:100]}...")
-                    
+    
             try:
-                res = await tool.execute(params)
+                # Use timeout for async tool execution
+                res = await asyncio.wait_for(tool.execute(params), timeout=30)
+    
+                # Auto-enqueue translation after rag_chat if needed
+                if name == "rag_chat" and isinstance(res, dict):
+                    content_to_translate = self._extract_content_for_chaining({"tool": "rag_chat", "result": res})
+                    calls.append({
+                        "tool": "translate_text",
+                        "params": {
+                            "text": content_to_translate,
+                            "source_lang": "en",
+                            "target_lang": output_lang
+                        }
+                    })
+                    continue
+                
                 if name == "translate_text":
                     translation_performed = True
+    
+            except asyncio.TimeoutError:
+                logger.error(f"Tool {name} timed out for params: {params}")
+                res = f"Error: Tool {name} timed out."
             except Exception as e:
                 logger.error(f"Tool {name} failed: {e}")
                 res = f"Error executing {name}: {e}"
-                
+    
             results.append({"tool": name, "result": res})
             used.append(name)
             intermediate.append({"tool": name, "params": params, "result": res})
-
-        # Enhanced integration with fallback logic
+    
+        # Integration with fallback
         final_resp = await self._integrate_results_with_fallback(user_input, results, output_lang)
-
-        # Auto-translate final response if needed and not already translated
+    
+        # Auto-translate if needed
         if not translation_performed and input_lang != output_lang and output_lang != "en":
             try:
-                # Check if translation languages are available
                 if input_lang in _INSTALLED_LANGUAGES and output_lang in _INSTALLED_LANGUAGES:
                     logger.info(f"Auto-translating final response from {input_lang} to {output_lang}")
                     translated_resp = await asyncio.get_event_loop().run_in_executor(
-                        None, translate_text, final_resp, "en", output_lang
+                        None, translate_text, final_resp, input_lang, output_lang
                     )
                     if not translated_resp.startswith("Error:"):
                         final_resp = translated_resp
@@ -590,21 +632,27 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
                         used.append("translate_text")
             except Exception as e:
                 logger.warning(f"Auto-translation failed: {e}")
-
+    
+        # Add disclaimer if relevant
         if any(t in ["document_analysis", "rag_chat", "batch_questions"] for t in used):
             final_resp += (
                 "\n\n*This information is for educational purposes only. "
                 "Please consult a qualified legal professional.*"
             )
-
+    
+        # Log fallback usage
+        if any("Error:" in r.get("result", "") for r in results):
+            logger.info(f"Fallback triggered for user_input={user_input[:50]}")
+    
         return {
             "response": final_resp,
             "tools_used": used,
             "intermediate_steps": intermediate,
             "raw_results": results,
             "translation_performed": translation_performed,
-            "processing_language": "en"
+            "processing_language": input_lang
         }
+    
 
     async def _integrate_results_with_fallback(self, user_input: str, results: List[Dict], output_lang: str) -> str:
         """Enhanced integration with intelligent fallback logic."""
