@@ -601,7 +601,8 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             return str(result)
         
         elif tool_name == "document_analysis":
-            return str(result)
+            # CRITICAL FIX: Use summary block instead of entire analysis for chaining
+            return self.extract_summary_block(str(result))
         
         else:
             if isinstance(result, dict) and "answer" in result:
@@ -712,29 +713,37 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
                 
                 # RESTORE: Auto-enqueue translation after document_analysis if output_lang != "en"
                 if name == "document_analysis" and output_lang != "en":
-                    summary_text = self.extract_summary_block(res)[:2000]  # limit length
-                    calls.append({
-                        "tool":"translate_text",
-                        "params": {
-                            "text": summary_text,
-                            "source_lang": "en",
-                            "target_lang": output_lang
-                        }
-                    })
-                    logger.info(f"Auto-enqueued translation for document_analysis result")
+                    # Check if translation is not already planned to avoid duplicates
+                    if not any(c.get("tool") == "translate_text" for c in calls):
+                        summary_text = self.extract_summary_block(res)[:2000]  # limit length
+                        calls.append({
+                            "tool":"translate_text",
+                            "params": {
+                                "text": summary_text,
+                                "source_lang": "en",
+                                "target_lang": output_lang
+                            }
+                        })
+                        logger.info(f"Auto-enqueued translation for document_analysis result")
+                    else:
+                        logger.info("Translation already planned, skipping auto-enqueue for document_analysis")
                 
                 # RESTORE: Auto-enqueue translation after rag_chat if needed
                 if name == "rag_chat" and isinstance(res, dict) and output_lang != "en":
-                    content_to_translate = self._extract_content_for_chaining({"tool": "rag_chat", "result": res})
-                    calls.append({
-                        "tool": "translate_text",
-                        "params": {
-                            "text": content_to_translate,
-                            "source_lang": "en",
-                            "target_lang": output_lang
-                        }
-                    })
-                    logger.info(f"Auto-enqueued translation for rag_chat result")
+                    # Check if translation is not already planned to avoid duplicates
+                    if not any(c.get("tool") == "translate_text" for c in calls):
+                        content_to_translate = self._extract_content_for_chaining({"tool": "rag_chat", "result": res})
+                        calls.append({
+                            "tool": "translate_text",
+                            "params": {
+                                "text": content_to_translate,
+                                "source_lang": "en",
+                                "target_lang": output_lang
+                            }
+                        })
+                        logger.info(f"Auto-enqueued translation for rag_chat result")
+                    else:
+                        logger.info("Translation already planned, skipping auto-enqueue for rag_chat")
 
                 if name == "translate_text":
                     translation_performed = True
@@ -775,9 +784,11 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
                 "Please consult a qualified legal professional.*"
             )
 
-        # Log fallback usage
-        if any("Error:" in r.get("result", "") for r in results):
-            logger.info(f"Fallback triggered for user_input={user_input[:50]}")
+        # Log fallback usage - only for critical errors, not harmless ones
+        critical_errors = [r for r in results if isinstance(r.get("result", ""), str) and 
+                          any(err in r["result"] for err in ["timed out", "Planning failed", "Document ID is required"])]
+        if critical_errors:
+            logger.info(f"Critical errors triggered fallback for user_input={user_input[:50]}: {[r['result'][:100] for r in critical_errors]}")
 
         return {
             "response": final_resp,
