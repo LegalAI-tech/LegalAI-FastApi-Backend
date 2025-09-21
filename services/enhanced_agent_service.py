@@ -156,9 +156,12 @@ class TranslateTool(AsyncAgentTool):
             "Translate text between languages.",
             '{"text": "str", "source_lang": "str", "target_lang": "str"}'
         )
+        # Add failure tracking to prevent repeated bad translations
+        self._translation_failures = {}
+        self._max_failures_per_content = 2
 
     def _clean_text_for_translation(self, text: str) -> str:
-        """Minimal cleaning to preserve content integrity."""
+        """Enhanced cleaning to preserve content integrity while removing problematic patterns."""
         # Only remove excessive whitespace and normalize line breaks
         cleaned = re.sub(r'\n{3,}', '\n\n', text)  # Limit line breaks
         cleaned = re.sub(r'[ \t]+', ' ', cleaned)   # Normalize spaces
@@ -166,6 +169,22 @@ class TranslateTool(AsyncAgentTool):
         # Keep markdown formatting but simplify excessive formatting
         cleaned = re.sub(r'\*{4,}', '***', cleaned)  # Limit asterisks to max 3
         cleaned = re.sub(r'#{4,}', '###', cleaned)   # Limit hashes to max 3
+        cleaned = re.sub(r'_{4,}', '___', cleaned)   # Limit underscores to max 3
+        cleaned = re.sub(r'={4,}', '===', cleaned)   # Limit equals to max 3
+        
+        return cleaned.strip()
+
+    def _aggressive_clean_text(self, text: str) -> str:
+        """More aggressive cleaning for retry attempts."""
+        # Start with basic cleaning
+        cleaned = self._clean_text_for_translation(text)
+        
+        # Remove problematic patterns that might confuse translation models
+        cleaned = re.sub(r'[^\w\s\.\,\!\?\;\:\-\*\n\u0900-\u097F]', ' ', cleaned)
+        cleaned = re.sub(r'\*{3,}', '**', cleaned)  # Further limit asterisks
+        cleaned = re.sub(r'_{3,}', '__', cleaned)   # Further limit underscores
+        cleaned = re.sub(r'[ ]{2,}', ' ', cleaned)  # Multiple spaces to single
+        cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)  # Limit newlines
         
         return cleaned.strip()
 
@@ -223,33 +242,61 @@ class TranslateTool(AsyncAgentTool):
         return result
 
     def _is_translation_garbage(self, original: str, translated: str) -> bool:
-        """Enhanced garbage detection with better patterns."""
+        """Enhanced garbage detection with stricter patterns matching your error case."""
         if not translated or len(translated.strip()) < 5:
             return True
         
         # Calculate ratio of meaningful content
         total_chars = len(translated)
+        if total_chars == 0:
+            return True
         
-        # Count problematic patterns
+        # STRICTER: Count problematic patterns
         asterisk_count = len(re.findall(r'\*', translated))
+        underscore_count = len(re.findall(r'_', translated))
         repeated_chars = len(re.findall(r'(.)\1{4,}', translated))  # 5+ repeated chars
-        garbage_words = len(re.findall(r'\b(alt|abbey|person who is a person)\b', translated.lower()))
-        english_in_translation = len(re.findall(r'\b[A-Za-z]{3,}\b', translated))
         
-        # Garbage indicators
-        if asterisk_count > total_chars * 0.3:  # More than 30% asterisks
+        # SPECIFIC PATTERNS from your error
+        specific_garbage_patterns = [
+            r'A person who is a person',
+            r'A person who has been a part',
+            r'a small',
+            r'To make a (?:good way|number|very easy)',
+            r'(?:A place of|Affected by) the first',
+            r'\*{10,}',  # 10+ asterisks in sequence
+            r'_{10,}',   # 10+ underscores in sequence
+            r'(?:alt|abbey)\b',  # Known garbage words
+        ]
+        
+        garbage_matches = sum(len(re.findall(pattern, translated, re.IGNORECASE)) 
+                            for pattern in specific_garbage_patterns)
+        
+        # STRICTER THRESHOLDS
+        if asterisk_count > total_chars * 0.15:  # More than 15% asterisks (was 30%)
+            logger.warning(f"Translation rejected: {asterisk_count/total_chars:.1%} asterisks")
             return True
-        if repeated_chars > 10:  # Too many repeated characters
+        if underscore_count > total_chars * 0.15:  # More than 15% underscores  
+            logger.warning(f"Translation rejected: {underscore_count/total_chars:.1%} underscores")
             return True
-        if garbage_words > 0:  # Known garbage patterns
+        if repeated_chars > 5:  # Reduced from 10
+            logger.warning(f"Translation rejected: {repeated_chars} repeated character sequences")
             return True
-        if english_in_translation > len(original.split()) * 0.5:  # Too much untranslated English
+        if garbage_matches > 0:  # ANY specific garbage patterns
+            logger.warning(f"Translation rejected: {garbage_matches} garbage pattern matches")
             return True
+        
+        # Check for excessive English in non-English translation
+        if translated and len(translated) > 20:
+            english_words = len(re.findall(r'\b[A-Za-z]{3,}\b', translated))
+            total_words = len(translated.split())
+            if total_words > 0 and english_words > total_words * 0.4:  # More than 40% English
+                logger.warning(f"Translation rejected: {english_words/total_words:.1%} English words in translation")
+                return True
             
         return False
 
     def _validate_translation_quality(self, original: str, translated: str) -> Dict[str, Any]:
-        """Comprehensive translation quality assessment."""
+        """Enhanced comprehensive translation quality assessment."""
         # Basic length check - translation shouldn't be drastically different in length
         orig_len = len(original.split())
         trans_len = len(translated.split())
@@ -260,33 +307,95 @@ class TranslateTool(AsyncAgentTool):
         quality_score = 1.0
         issues = []
         
-        # Length ratio check (should be between 0.5 and 3.0 for most language pairs)
-        if length_ratio < 0.3 or length_ratio > 5.0:
-            quality_score -= 0.4
+        # Length ratio check (tighter bounds)
+        if length_ratio < 0.2 or length_ratio > 6.0:  # Adjusted from 0.3-5.0
+            quality_score -= 0.5
             issues.append(f"Unusual length ratio: {length_ratio:.2f}")
         
         # Character encoding issues
         if '�' in translated or '\ufffd' in translated:
-            quality_score -= 0.3
+            quality_score -= 0.4
             issues.append("Character encoding issues detected")
         
-        # Excessive formatting
+        # Excessive formatting (stricter)
         format_chars = len(re.findall(r'[*#_`=\-]{3,}', translated))
-        if format_chars > 20:
-            quality_score -= 0.3
+        if format_chars > 10:  # Reduced from 20
+            quality_score -= 0.4
             issues.append("Excessive formatting characters")
         
-        # Repeated patterns
-        if len(re.findall(r'(.{3,})\1{2,}', translated)) > 2:
-            quality_score -= 0.4
+        # Repeated patterns (more sensitive)
+        repeated_patterns = len(re.findall(r'(.{3,})\1{2,}', translated))
+        if repeated_patterns > 1:  # Reduced from 2
+            quality_score -= 0.5
             issues.append("Repeated content patterns")
+            
+        # NEW: Check for meaningless content
+        meaningless_ratio = len(re.findall(r'\b(?:the|a|is|to|of|and|in)\b', translated.lower())) / len(translated.split()) if translated else 0
+        if meaningless_ratio > 0.7:  # More than 70% common words
+            quality_score -= 0.3
+            issues.append("High ratio of meaningless words")
         
         return {
             "quality_score": max(0, quality_score),
             "issues": issues,
             "length_ratio": length_ratio,
-            "is_acceptable": quality_score > 0.5
+            "is_acceptable": quality_score > 0.6  # Raised threshold from 0.5
         }
+
+    def _create_failure_key(self, text: str, src: str, tgt: str) -> str:
+        """Create a key for tracking translation failures."""
+        # Use first 100 chars hash to identify similar content
+        content_hash = hash(text[:100])
+        return f"{content_hash}_{src}_{tgt}"
+
+    def _should_skip_translation(self, failure_key: str) -> bool:
+        """Check if we should skip translation due to repeated failures."""
+        failures = self._translation_failures.get(failure_key, 0)
+        return failures >= self._max_failures_per_content
+
+    def _record_translation_failure(self, failure_key: str):
+        """Record a translation failure."""
+        self._translation_failures[failure_key] = self._translation_failures.get(failure_key, 0) + 1
+        logger.warning(f"Translation failure recorded for key {failure_key}, total failures: {self._translation_failures[failure_key]}")
+
+    async def _attempt_translation_with_retry(self, text: str, src: str, tgt: str, max_attempts: int = 2) -> str:
+        """Attempt translation with progressive cleaning strategies."""
+        
+        for attempt in range(max_attempts):
+            try:
+                # Progressive cleaning strategies
+                if attempt == 0:
+                    # First attempt: minimal cleaning
+                    clean_text = self._clean_text_for_translation(text)
+                    logger.info(f"Translation attempt {attempt + 1}: Using minimal cleaning")
+                else:
+                    # Second attempt: aggressive cleaning
+                    clean_text = self._aggressive_clean_text(text)
+                    logger.info(f"Translation attempt {attempt + 1}: Using aggressive cleaning")
+                    
+                # Perform translation
+                result = await asyncio.get_event_loop().run_in_executor(
+                    None, translate_text, clean_text, src, tgt
+                )
+                
+                # Check if translation is garbage
+                if not self._is_translation_garbage(clean_text, result):
+                    # Additional quality check
+                    quality_info = self._validate_translation_quality(clean_text, result)
+                    if quality_info["is_acceptable"]:
+                        logger.info(f"Translation successful on attempt {attempt + 1} (quality: {quality_info['quality_score']:.2f})")
+                        return result
+                    else:
+                        logger.warning(f"Translation attempt {attempt + 1} failed quality check: {quality_info['issues']}")
+                else:
+                    logger.warning(f"Translation attempt {attempt + 1} produced garbage output")
+                    
+            except Exception as e:
+                logger.error(f"Translation attempt {attempt + 1} failed with exception: {e}")
+        
+        # All attempts failed
+        logger.error(f"All {max_attempts} translation attempts failed for {src} -> {tgt}")
+        return None
 
     async def execute(self, params: Dict[str, Any]) -> str:
         text = params.get("text", "")
@@ -301,116 +410,115 @@ class TranslateTool(AsyncAgentTool):
             
         logger.info(f"Translating {len(text)} chars from {src} to {tgt}")
         
-        # Minimal cleaning to preserve content
-        cleaned_text = self._clean_text_for_translation(text)
+        # Create failure tracking key
+        failure_key = self._create_failure_key(text, src, tgt)
+        
+        # Check if we should skip this translation due to repeated failures
+        if self._should_skip_translation(failure_key):
+            logger.warning(f"Skipping translation due to {self._translation_failures[failure_key]} previous failures")
+            return f"{text}\n\n[Note: Translation skipped due to repeated failures - showing original text]"
         
         try:
-            # Smart content handling based on size
-            if len(cleaned_text) <= 800:
-                # Small content - direct translation
-                logger.info("Using direct translation for small content")
-                result = await asyncio.get_event_loop().run_in_executor(
-                    None, translate_text, cleaned_text, src, tgt
-                )
+            # Smart content handling based on size with retry logic
+            if len(text) <= 800:
+                # Small content - direct translation with retry
+                logger.info("Using direct translation with retry for small content")
+                result = await self._attempt_translation_with_retry(text, src, tgt)
                 
-                # Quality check
-                quality_info = self._validate_translation_quality(cleaned_text, result)
+                if result is None:
+                    # Translation failed after retries
+                    self._record_translation_failure(failure_key)
+                    return f"{text}\n\n[Note: Translation failed after multiple attempts, showing original text]"
                 
-                if not quality_info["is_acceptable"]:
-                    logger.warning(f"Translation quality issues: {quality_info['issues']}")
-                    return f"{cleaned_text}\n\n[Note: Translation quality was poor, showing original text]"
-                
-                logger.info(f"Direct translation completed successfully (quality: {quality_info['quality_score']:.2f})")
+                logger.info("Direct translation completed successfully")
                 return result
             
-            elif len(cleaned_text) <= 2500:
-                # Medium content - efficient paragraph chunking
-                logger.info("Using paragraph-based chunking for medium content")
-                return await self._translate_medium_text(cleaned_text, src, tgt)
+            elif len(text) <= 2500:
+                # Medium content - efficient paragraph chunking with retry
+                logger.info("Using paragraph-based chunking with retry for medium content")
+                result = await self._translate_medium_text_with_retry(text, src, tgt)
+                
+                if result is None:
+                    self._record_translation_failure(failure_key)
+                    return f"{text}\n\n[Note: Translation failed after multiple attempts, showing original text]"
+                    
+                return result
             
             else:
-                # Large content - condense first, then translate
-                logger.info(f"Using condensation for large content ({len(cleaned_text)} chars)")
-                condensed_text = self._condense_for_translation(cleaned_text)
+                # Large content - condense first, then translate with retry
+                logger.info(f"Using condensation with retry for large content ({len(text)} chars)")
+                condensed_text = self._condense_for_translation(text)
                 
-                result = await asyncio.get_event_loop().run_in_executor(
-                    None, translate_text, condensed_text, src, tgt
-                )
+                result = await self._attempt_translation_with_retry(condensed_text, src, tgt)
                 
-                # Quality check
-                quality_info = self._validate_translation_quality(condensed_text, result)
-                
-                if not quality_info["is_acceptable"]:
-                    logger.warning(f"Condensed translation quality issues: {quality_info['issues']}")
-                    return f"{condensed_text}\n\n[Note: Translation quality was poor, showing condensed original]"
+                if result is None:
+                    self._record_translation_failure(failure_key)
+                    return f"{condensed_text}\n\n[Note: Translation failed after multiple attempts, showing condensed original]"
                 
                 # Add note about condensation
                 result = f"{result}\n\n[Note: Condensed summary translated to {tgt.upper()}]"
-                logger.info(f"Condensed translation completed successfully")
+                logger.info("Condensed translation completed successfully")
                 return result
                 
         except Exception as e:
-            logger.error(f"Translation failed: {e}")
-            return f"{cleaned_text}\n\n[Note: Translation error occurred, showing original text]"
+            logger.error(f"Translation failed with exception: {e}")
+            self._record_translation_failure(failure_key)
+            return f"{text}\n\n[Note: Translation error occurred, showing original text]"
 
-    async def _translate_medium_text(self, text: str, src: str, tgt: str) -> str:
-        """Handle medium text translation with efficient paragraph-based chunking."""
+    async def _translate_medium_text_with_retry(self, text: str, src: str, tgt: str) -> str:
+        """Handle medium text translation with efficient paragraph-based chunking and retry logic."""
         # Split by paragraphs (more efficient than sentences)
         paragraphs = [p.strip() for p in text.split('\n\n') if p.strip()]
         translated_parts = []
         current_chunk = ""
+        failed_chunks = 0
         
         for paragraph in paragraphs:
-            # Build chunks of reasonable size (aim for ~600-800 chars per chunk)
-            if len(current_chunk + paragraph) < 800 or not current_chunk:
+            # Build chunks of reasonable size (smaller chunks for better reliability)
+            if len(current_chunk + paragraph) < 600 or not current_chunk:  # Reduced from 800
                 current_chunk += paragraph + "\n\n"
             else:
-                # Translate current chunk
+                # Translate current chunk with retry
                 if current_chunk.strip():
-                    try:
-                        chunk_translation = await asyncio.get_event_loop().run_in_executor(
-                            None, translate_text, current_chunk.strip(), src, tgt
-                        )
-                        
-                        # Quick quality check for chunk
-                        if not self._is_translation_garbage(current_chunk, chunk_translation):
-                            translated_parts.append(chunk_translation)
-                        else:
-                            logger.warning("Chunk translation failed quality check, keeping original")
-                            translated_parts.append(current_chunk.strip())
-                    except Exception as e:
-                        logger.warning(f"Chunk translation failed: {e}")
+                    chunk_result = await self._attempt_translation_with_retry(current_chunk.strip(), src, tgt, max_attempts=2)
+                    
+                    if chunk_result is not None:
+                        translated_parts.append(chunk_result)
+                    else:
+                        logger.warning("Chunk translation failed after retries, keeping original")
                         translated_parts.append(current_chunk.strip())
+                        failed_chunks += 1
                 
                 # Start new chunk
                 current_chunk = paragraph + "\n\n"
         
         # Don't forget the last chunk
         if current_chunk.strip():
-            try:
-                chunk_translation = await asyncio.get_event_loop().run_in_executor(
-                    None, translate_text, current_chunk.strip(), src, tgt
-                )
-                
-                if not self._is_translation_garbage(current_chunk, chunk_translation):
-                    translated_parts.append(chunk_translation)
-                else:
-                    translated_parts.append(current_chunk.strip())
-            except Exception:
+            chunk_result = await self._attempt_translation_with_retry(current_chunk.strip(), src, tgt, max_attempts=2)
+            
+            if chunk_result is not None:
+                translated_parts.append(chunk_result)
+            else:
                 translated_parts.append(current_chunk.strip())
+                failed_chunks += 1
+        
+        # If too many chunks failed, return None to indicate failure
+        if failed_chunks > len(translated_parts) * 0.5:  # More than 50% of chunks failed
+            logger.error(f"Too many chunk failures ({failed_chunks}/{len(translated_parts)}), rejecting translation")
+            return None
         
         final_result = '\n\n'.join(translated_parts)
         
-        # Final quality assessment
-        quality_info = self._validate_translation_quality(text, final_result)
-        if not quality_info["is_acceptable"]:
-            logger.warning(f"Final translation rejected due to quality issues: {quality_info['issues']}")
-            return f"{text}\n\n[Note: Translation quality was poor, showing original text]"
+        # Final quality assessment (more lenient for chunked translation)
+        if failed_chunks == 0:  # Only do quality check if no chunks failed
+            quality_info = self._validate_translation_quality(text, final_result)
+            if not quality_info["is_acceptable"]:
+                logger.warning(f"Final chunked translation rejected due to quality issues: {quality_info['issues']}")
+                return None
         
-        logger.info(f"Medium text translation completed in {len(translated_parts)} chunks")
+        logger.info(f"Medium text translation completed in {len(translated_parts)} chunks ({failed_chunks} failed)")
         return final_result
-
-
+    
 class GenerateDocumentTool(AsyncAgentTool):
     def __init__(self):
         super().__init__(
