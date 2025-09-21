@@ -700,10 +700,10 @@ Tool Selection Rules:
 - Return original text with note if both fail
 
 Examples:
-- No context: [{"tool":"general_chat","params":{"user_question":"What is IPC 420"}}]
-- Specific Q with doc: [{"tool":"rag_chat","params":{"document_id":"1234","question":"What does this document say about X?"}}]
-- Analysis with doc: [{"tool":"document_analysis","params":{"document_id":"1234"}}]
-- Summarize + translate: [{"tool":"document_analysis","params":{"document_id":"1234"}}, {"tool":"translate_text","params":{"text":"RESULT_FROM_PREVIOUS","source_lang":"en","target_lang":"hi"}}]
+- No context: [{{"tool":"general_chat","params":{"user_question":"What is IPC 420"}}}]
+- Specific Q with doc: [{{"tool":"rag_chat","params":{"document_id":"1234","question":"What does this document say about X?"}}}]
+- Analysis with doc: [{{"tool":"document_analysis","params":{"document_id":"1234"}}}]
+- Summarize + translate: [{{"tool":"document_analysis","params":{"document_id":"1234"}}}, {{ "tool":"translate_text","params":{"text":"RESULT_FROM_PREVIOUS","source_lang":"en","target_lang":"hi"}}}]
 
 Respond now:
 """)
