@@ -746,7 +746,7 @@ class RAGService:
             "Document Content:\n{content}"
         )
         
-        direct_chain = direct_prompt | self.pro_llm | StrOutputParser()
+        direct_chain = direct_prompt | self.flash_llm | StrOutputParser()
         return await direct_chain.ainvoke({"content": content})
 
     async def _summarization_analysis(self, selected_nodes: List) -> str:
