@@ -146,15 +146,118 @@ class TranslateTool(AsyncAgentTool):
             '{"text": "str", "source_lang": "str", "target_lang": "str"}'
         )
 
+    def _clean_text_for_translation(self, text: str) -> str:
+        """Clean text to improve translation quality."""
+        # Remove markdown formatting that confuses Argos Translate
+        cleaned = re.sub(r'\*\*(.*?)\*\*', r'\1', text)  # Remove **bold**
+        cleaned = re.sub(r'\*(.*?)\*', r'\1', cleaned)    # Remove *italic*
+        cleaned = re.sub(r'#{1,6}\s*', '', cleaned)       # Remove headers
+        
+        # Remove excessive formatting characters
+        cleaned = re.sub(r'[*#_`]{3,}', '', cleaned)
+        cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)      # Limit line breaks
+        
+        # Remove bullet points and list formatting
+        cleaned = re.sub(r'^[\*\-\+]\s*', '', cleaned, flags=re.MULTILINE)
+        
+        return cleaned.strip()
+
+    def _is_translation_garbage(self, original: str, translated: str) -> bool:
+        """Check if translation looks like garbage."""
+        if not translated or len(translated.strip()) < 10:
+            return True
+            
+        # Check for repeated patterns that indicate failed translation
+        garbage_patterns = [
+            r'\*{5,}',                    # Multiple asterisks
+            r'[A-Za-z]{50,}',            # Very long English words
+            r'(alt|abbey|person who is a person)', # Known garbage patterns
+            r'English[A-Za-z\u4e00-\u9fff\u0600-\u06ff]{20,}', # Mixed language strings
+            r'[\*=]{10,}',               # Long separator lines
+            r'\?{5,}',                   # Multiple question marks
+        ]
+        
+        for pattern in garbage_patterns:
+            if re.search(pattern, translated):
+                return True
+        
+        return False
+
+    def _restore_basic_formatting(self, original: str, translated: str) -> str:
+        """Add basic structure back to translated text."""
+        lines = translated.split('\n')
+        formatted_lines = []
+        
+        for line in lines:
+            line = line.strip()
+            if not line:
+                continue
+                
+            # Add bullets for list items (detect key terms)
+            if any(word in line.lower() for word in ['contract:', 'payment:', 'performance:', 'breach:', 'relief:']):
+                formatted_lines.append(f"• {line}")
+            elif line.endswith(':') and len(line) < 100:
+                formatted_lines.append(f"**{line}**")
+            else:
+                formatted_lines.append(line)
+        
+        return '\n\n'.join(formatted_lines)
+
     async def execute(self, params: Dict[str, Any]) -> str:
         text = params.get("text", "")
         src = params.get("source_lang", "en")
         tgt = params.get("target_lang", "")
+        
         if not text or not src or not tgt:
             return "Error: text, source_lang, and target_lang are required."
-        return await asyncio.get_event_loop().run_in_executor(
-            None, translate_text, text, src, tgt
-        )
+        
+        logger.info(f"Translating {len(text)} chars from {src} to {tgt}")
+        
+        # Clean text before translation
+        cleaned_text = self._clean_text_for_translation(text)
+        logger.info(f"Cleaned text length: {len(cleaned_text)} chars")
+        
+        try:
+            # For very long texts, translate in chunks
+            if len(cleaned_text) > 1500:
+                sentences = cleaned_text.split('. ')
+                translated_parts = []
+                
+                for i, sentence in enumerate(sentences):
+                    if sentence.strip():
+                        sentence_to_translate = sentence + '.' if not sentence.endswith('.') else sentence
+                        translated_sentence = await asyncio.get_event_loop().run_in_executor(
+                            None, translate_text, sentence_to_translate, src, tgt
+                        )
+                        
+                        # Check if individual sentence translation failed
+                        if not self._is_translation_garbage(sentence_to_translate, translated_sentence):
+                            translated_parts.append(translated_sentence)
+                        else:
+                            logger.warning(f"Sentence {i+1} translation failed, keeping original")
+                            translated_parts.append(sentence_to_translate)
+                
+                result = ' '.join(translated_parts)
+            else:
+                # Normal translation for shorter text
+                result = await asyncio.get_event_loop().run_in_executor(
+                    None, translate_text, cleaned_text, src, tgt
+                )
+            
+            # Check translation quality
+            if self._is_translation_garbage(cleaned_text, result):
+                logger.warning("Translation appears to be garbage, returning formatted original")
+                return f"{cleaned_text}\n\n[Note: Translation to {tgt} unavailable, showing original text]"
+            
+            # Add basic formatting back
+            formatted_result = self._restore_basic_formatting(text, result)
+            
+            logger.info(f"Translation completed successfully, output length: {len(formatted_result)} chars")
+            return formatted_result
+            
+        except Exception as e:
+            logger.error(f"Translation failed: {e}")
+            return f"{cleaned_text}\n\n[Note: Translation error occurred, showing original text]"
 
 
 class GenerateDocumentTool(AsyncAgentTool):
@@ -239,7 +342,7 @@ class CustomAsyncAgentExecutor:
         self.tools = {t.name: t for t in tools}
         self.max_iterations = 6
         self.planning_prompt = ChatPromptTemplate.from_template("""
-You are a planning agent that outputs a JSON array of tool calls only. Analyze the user request and create a logical sequence of tool calls if required. 
+You are a planning agent. Analyze the user request and create a logical sequence of tool calls if required. Respond with a valid JSON list of tool calls.
 
 Available tools:
 {tools}
@@ -250,14 +353,16 @@ Language Context: Input={input_lang}, Output={output_lang}
 
 Tool Selection Rules:
 1. No context → "general_chat"
-2. If context has document_id AND this is the first document analysis request OR the user explicitly requests a full or detailed document analysis (e.g., "detailed analysis", "full review", "comprehensive summary") → "document_analysis"
-3. If context has document_id AND the user asks for shorter summaries, overviews, or specific questions about the document → "rag_chat"
-4. If context has document_id AND user has multiple questions → "batch_questions"
+2. If context has document_id AND user wants analysis/summary/overview: use "document_analysis"
+3. If context has document_id AND user asks specific questions: use "rag_chat"
+4. If context has document_id AND user has multiple questions: use "batch_questions"
 5. Translation → "translate_text"
 6. Other tools: "generate_document", "get_document_info", "get_available_templates", "get_supported_languages", "get_system_status"
 
+**CRITICAL**: NEVER use rag_chat, document_analysis, or batch_questions without a valid document_id in context.
+
 **MULTI-STEP PROCESSING**: For queries like "summarize and translate", create multiple tool calls:
-- First: document analysis (if no previous analysis exists) OR rag_chat (for subsequent queries or short summaries on the same document) (for content)
+- First: document_analysis or rag_chat (for content)
 - Then: translate_text (for translation)
 
 Examples:
@@ -276,6 +381,7 @@ Tool Results:
 {tool_results}
 
 Synthesize the tool results into a clear, well-formatted response. Preserve all legal information while improving readability.
+If the target output language is not English and translation hasn't been performed, note that translation services may be available.
 """)
 
     async def execute(self, user_input: str, context: str = "", input_lang: str = "en", output_lang: str = "en") -> Dict[str, Any]:
@@ -338,37 +444,16 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             results.append({"tool": name, "result": res})
             used.append(name)
             intermediate.append({"tool": name, "params": params, "result": res})
-            
-            if name == "rag_chat":
-                if isinstance(res, dict) and res.get("status") == "error" and "Document ID is required" in res.get("answer", ""):
-                    logger.info("rag_chat failed due to missing document index - fallback to document_analysis.")
-                    # Prepare document_analysis params
-                    doc_id = params.get("document_id")
-                    if doc_id:
-                        doc_analysis_tool = self.tools.get("document_analysis")
-                        if doc_analysis_tool:
-                            doc_analysis_res = await doc_analysis_tool.execute({"document_id": doc_id})
-                            results.append({"tool": "document_analysis", "result": doc_analysis_res})
-                            used.append("document_analysis")
-                            intermediate.append({"tool": "document_analysis", "params": {"document_id": doc_id}, "result": doc_analysis_res})
-                            
+
         tool_text = "\n---\n".join(f"{r['tool']}: {r['result']}" for r in results)
-        
-        if translation_performed and output_lang != "en":
-            # Return only the translated content
-            for result in reversed(results):
-                if result["tool"] == "translate_text":
-                    final_resp = result["result"]
-                    break
-        else:
-            integration = await self.llm.ainvoke(
-                self.integration_prompt.format_messages(
-                    user_input=user_input,
-                    output_lang=output_lang,
-                    tool_results=tool_text
-                )
+        integration = await self.llm.ainvoke(
+            self.integration_prompt.format_messages(
+                user_input=user_input,
+                output_lang=output_lang,
+                tool_results=tool_text
             )
-            final_resp = integration.content.strip() if integration and integration.content else self._fallback(results)
+        )
+        final_resp = integration.content.strip() if integration and integration.content else self._fallback(results)
 
         # Auto-translate final response if needed and not already translated
         if not translation_performed and input_lang != output_lang and output_lang != "en":
@@ -447,19 +532,9 @@ class AgentService:
         if document_id and isinstance(document_id, str) and document_id.strip():
             clean_context = document_id.strip()
         
-        # FIX: Clean up invalid language codes BEFORE processing
-        def clean_language_code(lang_code: Optional[str]) -> str:
-            """Clean language code, return 'en' for invalid values"""
-            if not lang_code or lang_code.lower() in ["string", "none", "null", "undefined", ""]:
-                return "en"
-            if lang_code not in _INSTALLED_LANGUAGES:
-                logger.warning(f"Language '{lang_code}' not supported, defaulting to English")
-                return "en"
-            return lang_code
-
-        # Apply cleaning
-        input_lang = clean_language_code(input_language)
-        output_lang = clean_language_code(output_language)
+        # Handle language parameters - default to English if not provided
+        input_lang = input_language or "en"
+        output_lang = output_language or "en"
         
         # Translate input message to English for better processing if needed
         processed_message = message
