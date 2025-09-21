@@ -218,26 +218,43 @@ class TranslateTool(AsyncAgentTool):
         logger.info(f"Cleaned text length: {len(cleaned_text)} chars")
         
         try:
-            # For very long texts, translate in chunks
-            if len(cleaned_text) > 1500:
-                sentences = cleaned_text.split('. ')
+            # For very long texts, translate in chunks - but use larger chunks
+            if len(cleaned_text) > 2000:  # Increased threshold
+                # Split by paragraphs first, then by sentences if still too long
+                paragraphs = cleaned_text.split('\n\n')
                 translated_parts = []
                 
-                for i, sentence in enumerate(sentences):
-                    if sentence.strip():
-                        sentence_to_translate = sentence + '.' if not sentence.endswith('.') else sentence
-                        translated_sentence = await asyncio.get_event_loop().run_in_executor(
-                            None, translate_text, sentence_to_translate, src, tgt
-                        )
+                current_chunk = ""
+                for paragraph in paragraphs:
+                    # If adding this paragraph keeps us under 800 chars, add it
+                    if len(current_chunk + paragraph) < 800 and current_chunk:
+                        current_chunk += "\n\n" + paragraph
+                    else:
+                        # Translate current chunk if it exists
+                        if current_chunk:
+                            translated_chunk = await asyncio.get_event_loop().run_in_executor(
+                                None, translate_text, current_chunk, src, tgt
+                            )
+                            if not self._is_translation_garbage(current_chunk, translated_chunk):
+                                translated_parts.append(translated_chunk)
+                            else:
+                                translated_parts.append(current_chunk)
                         
-                        # Check if individual sentence translation failed
-                        if not self._is_translation_garbage(sentence_to_translate, translated_sentence):
-                            translated_parts.append(translated_sentence)
-                        else:
-                            logger.warning(f"Sentence {i+1} translation failed, keeping original")
-                            translated_parts.append(sentence_to_translate)
+                        # Start new chunk
+                        current_chunk = paragraph
                 
-                result = ' '.join(translated_parts)
+                # Don't forget the last chunk
+                if current_chunk:
+                    translated_chunk = await asyncio.get_event_loop().run_in_executor(
+                        None, translate_text, current_chunk, src, tgt
+                    )
+                    if not self._is_translation_garbage(current_chunk, translated_chunk):
+                        translated_parts.append(translated_chunk)
+                    else:
+                        translated_parts.append(current_chunk)
+                
+                result = '\n\n'.join(translated_parts)
+                logger.info(f"Chunked translation completed in {len(translated_parts)} parts")
             else:
                 # Normal translation for shorter text
                 result = await asyncio.get_event_loop().run_in_executor(
@@ -342,7 +359,7 @@ class CustomAsyncAgentExecutor:
         self.tools = {t.name: t for t in tools}
         self.max_iterations = 6
         self.planning_prompt = ChatPromptTemplate.from_template("""
-You are a planning agent. Analyze the user request and create a logical sequence of tool calls if required. Respond with a valid JSON list of tool calls.
+You are a planning agent that outputs a JSON array of tool calls only. Analyze the user request and create a logical sequence of tool calls if required. 
 
 Available tools:
 {tools}
@@ -352,17 +369,15 @@ Context (document_id): {context}
 Language Context: Input={input_lang}, Output={output_lang}
 
 Tool Selection Rules:
-1. No context → "general_chat"
-2. If context has document_id AND user wants analysis/summary/overview: use "document_analysis"
-3. If context has document_id AND user asks specific questions: use "rag_chat"
-4. If context has document_id AND user has multiple questions: use "batch_questions"
-5. Translation → "translate_text"
+1. No context â†’ "general_chat"
+2. If context has document_id AND this is the first document analysis request OR the user explicitly requests a full or detailed document analysis (e.g., "detailed analysis", "full review", "comprehensive summary") â†’ "document_analysis"
+3. If context has document_id AND the user asks for shorter summaries, overviews, or specific questions about the document â†’ "rag_chat"
+4. If context has document_id AND user has multiple questions â†’ "batch_questions"
+5. Translation â†’ "translate_text"
 6. Other tools: "generate_document", "get_document_info", "get_available_templates", "get_supported_languages", "get_system_status"
 
-**CRITICAL**: NEVER use rag_chat, document_analysis, or batch_questions without a valid document_id in context.
-
 **MULTI-STEP PROCESSING**: For queries like "summarize and translate", create multiple tool calls:
-- First: document_analysis or rag_chat (for content)
+- First: document analysis (if no previous analysis exists) OR rag_chat (for subsequent queries or short summaries on the same document) (for content)
 - Then: translate_text (for translation)
 
 Examples:
@@ -381,9 +396,8 @@ Tool Results:
 {tool_results}
 
 Synthesize the tool results into a clear, well-formatted response. Preserve all legal information while improving readability.
-If the target output language is not English and translation hasn't been performed, note that translation services may be available.
 """)
-
+        
     async def execute(self, user_input: str, context: str = "", input_lang: str = "en", output_lang: str = "en") -> Dict[str, Any]:
         tools_desc = "\n".join(f"- {n}: {t.description}" for n, t in self.tools.items())
         formatted_messages = self.planning_prompt.format_messages(
