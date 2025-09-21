@@ -462,25 +462,28 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
                 answer = result.get("answer", "")
                 sources = result.get("sources", "")
                 
-                # Check if the answer is generic/unhelpful
+                # CRITICAL FIX: Only use sources as fallback when answer is truly generic
+                # If RAG returned a valid summary, always use the answer, never the sources
                 generic_indicators = [
-                    "please provide",
-                    "i need",
-                    "you would like me to",
-                    "need the text",
-                    "provide me with"
+                    "please provide me with the document",
+                    "i need the text",
+                    "you would like me to summarize", 
+                    "provide me with the document"
                 ]
                 
-                is_generic = any(indicator in answer.lower() for indicator in generic_indicators)
+                # More precise check - only trigger fallback for exact generic phrases
+                is_truly_generic = any(indicator in answer.lower() for indicator in generic_indicators)
                 
-                if is_generic and sources:
-                    logger.info("RAG answer appears generic, using sources for chaining")
+                if is_truly_generic and sources and len(answer.split()) < 15:
+                    logger.info("RAG answer is truly generic (requesting document), using sources for chaining")
                     # Clean up the source format for better translation
                     source_content = re.sub(r'Source \d+:\s*', '', sources)
                     source_content = re.sub(r'\n---\n', ' ', source_content)
                     source_content = re.sub(r'\.{3,}', '', source_content)  # Remove truncation dots
                     return source_content.strip()
                 
+                # DEFAULT: Always use the answer field for valid summaries
+                logger.info(f"Using RAG answer for chaining: {answer[:100]}...")
                 return answer
             return str(result)
         
@@ -613,27 +616,32 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
         if error_results:
             return f"Errors occurred: {'; '.join([r['result'] for r in error_results])}"
         
-        # Special handling for single RAG result with problematic answer
+        # Special handling for single RAG result - be more conservative
         if len(results) == 1 and results[0]["tool"] == "rag_chat":
             result = results[0]["result"]
             if isinstance(result, dict):
                 answer = result.get("answer", "")
                 sources = result.get("sources", "")
                 
-                # Check if answer is generic but sources are useful
-                generic_indicators = [
-                    "please provide",
-                    "i need",
-                    "you would like me to",
-                    "need the text",
-                    "provide me with"
+                # CRITICAL: Only use sources fallback for truly generic responses
+                # Be very specific about what constitutes "generic"
+                truly_generic_phrases = [
+                    "please provide me with the document",
+                    "i need the text of the document", 
+                    "you would like me to summarize"
                 ]
                 
-                is_generic = any(indicator in answer.lower() for indicator in generic_indicators)
+                is_truly_generic = any(phrase in answer.lower() for phrase in truly_generic_phrases)
+                is_very_short = len(answer.split()) < 15  # Less than 15 words
                 
-                if is_generic and sources:
-                    logger.info("Using sources instead of generic RAG answer for integration")
+                if is_truly_generic and is_very_short and sources:
+                    logger.info("Using sources instead of truly generic RAG answer for integration")
                     return self._create_summary_from_sources(sources, user_input)
+                
+                # DEFAULT: Use the RAG answer as-is for any substantial response
+                if answer:
+                    logger.info("Using RAG answer directly for integration")
+                    return answer
         
         # Normal integration via LLM
         tool_text = "\n---\n".join([
