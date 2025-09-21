@@ -10,6 +10,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.messages import HumanMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from services.chatbot_service import get_chatbot_response
@@ -150,12 +151,13 @@ class BatchQuestionsTool(AsyncAgentTool):
 
 
 class TranslateTool(AsyncAgentTool):
-    def __init__(self):
+    def __init__(self, llm=None):
         super().__init__(
             "translate_text",
             "Translate text between languages.",
             '{"text": "str", "source_lang": "str", "target_lang": "str"}'
         )
+        self.llm = llm
         # Add failure tracking to prevent repeated bad translations
         self._translation_failures = {}
         self._max_failures_per_content = 2
@@ -260,12 +262,16 @@ class TranslateTool(AsyncAgentTool):
         specific_garbage_patterns = [
             r'A person who is a person',
             r'A person who has been a part',
-            r'a small',
-            r'To make a (?:good way|number|very easy)',
+            r'A person who has been a very important, but is a very important',
+            r'a small, a small, a small',
+            r'To make a (?:good way|word|price|number|very easy)',
             r'(?:A place of|Affected by) the first',
+            r'Affected by the scent of abbey',
+            r'To make a recessation',
             r'\*{10,}',  # 10+ asterisks in sequence
             r'_{10,}',   # 10+ underscores in sequence
             r'(?:alt|abbey)\b',  # Known garbage words
+            r'\[+\]\s*\[+\]',  # Repeated [+] patterns
         ]
         
         garbage_matches = sum(len(re.findall(pattern, translated, re.IGNORECASE)) 
@@ -358,8 +364,64 @@ class TranslateTool(AsyncAgentTool):
         self._translation_failures[failure_key] = self._translation_failures.get(failure_key, 0) + 1
         logger.warning(f"Translation failure recorded for key {failure_key}, total failures: {self._translation_failures[failure_key]}")
 
+    async def _gemini_translate_fallback(self, text: str, src: str, tgt: str) -> str:
+        """Use Gemini as translation fallback when Argos produces garbage."""
+        if not self.llm:
+            logger.warning("No LLM available for Gemini translation fallback")
+            return None
+            
+        try:
+            # Language name mapping
+            lang_names = {
+                'en': 'English', 
+                'hi': 'Hindi', 
+                'es': 'Spanish', 
+                'fr': 'French',
+                'bn': 'Bengali',
+                'ur': 'Urdu'
+            }
+            
+            src_name = lang_names.get(src, src.upper())
+            tgt_name = lang_names.get(tgt, tgt.upper())
+            
+            prompt = f"Translate this text from {src_name} to {tgt_name}. Return only the translated text with no explanations, prefixes, or additional content:\n\n{text}"
+            
+            response = await self.llm.ainvoke([HumanMessage(content=prompt)])
+            
+            if response and response.content:
+                translated = response.content.strip()
+                
+                # Remove any unwanted prefixes that Gemini might add
+                prefixes_to_remove = [
+                    f"Here is the translation from {src_name} to {tgt_name}:",
+                    f"Translation from {src_name} to {tgt_name}:",
+                    "Here is the translation:",
+                    "Translation:",
+                    f"{tgt_name} translation:",
+                    f"In {tgt_name}:"
+                ]
+                
+                for prefix in prefixes_to_remove:
+                    if translated.lower().startswith(prefix.lower()):
+                        translated = translated[len(prefix):].strip()
+                        break
+                
+                # Quick validation that Gemini didn't produce garbage too
+                if not self._is_translation_garbage(text, translated):
+                    logger.info("Gemini fallback translation successful")
+                    return translated
+                else:
+                    logger.warning("Gemini also produced garbage translation")
+                    return None
+            
+            return None
+            
+        except Exception as e:
+            logger.error(f"Gemini translation fallback failed: {e}")
+            return None
+
     async def _attempt_translation_with_retry(self, text: str, src: str, tgt: str, max_attempts: int = 2) -> str:
-        """Attempt translation with progressive cleaning strategies."""
+        """Attempt translation with progressive cleaning strategies and Gemini fallback."""
         
         for attempt in range(max_attempts):
             try:
@@ -373,7 +435,7 @@ class TranslateTool(AsyncAgentTool):
                     clean_text = self._aggressive_clean_text(text)
                     logger.info(f"Translation attempt {attempt + 1}: Using aggressive cleaning")
                     
-                # Perform translation
+                # Perform Argos translation
                 result = await asyncio.get_event_loop().run_in_executor(
                     None, translate_text, clean_text, src, tgt
                 )
@@ -383,18 +445,25 @@ class TranslateTool(AsyncAgentTool):
                     # Additional quality check
                     quality_info = self._validate_translation_quality(clean_text, result)
                     if quality_info["is_acceptable"]:
-                        logger.info(f"Translation successful on attempt {attempt + 1} (quality: {quality_info['quality_score']:.2f})")
+                        logger.info(f"Argos translation successful on attempt {attempt + 1} (quality: {quality_info['quality_score']:.2f})")
                         return result
                     else:
-                        logger.warning(f"Translation attempt {attempt + 1} failed quality check: {quality_info['issues']}")
+                        logger.warning(f"Argos translation attempt {attempt + 1} failed quality check: {quality_info['issues']}")
                 else:
-                    logger.warning(f"Translation attempt {attempt + 1} produced garbage output")
+                    logger.warning(f"Argos translation attempt {attempt + 1} produced garbage output")
                     
             except Exception as e:
-                logger.error(f"Translation attempt {attempt + 1} failed with exception: {e}")
+                logger.error(f"Argos translation attempt {attempt + 1} failed with exception: {e}")
         
-        # All attempts failed
-        logger.error(f"All {max_attempts} translation attempts failed for {src} -> {tgt}")
+        # All Argos attempts failed, try Gemini fallback
+        logger.info("All Argos translation attempts failed, trying Gemini fallback")
+        gemini_result = await self._gemini_translate_fallback(text, src, tgt)
+        
+        if gemini_result:
+            return gemini_result
+        
+        # Both Argos and Gemini failed
+        logger.error(f"All translation attempts (Argos + Gemini) failed for {src} -> {tgt}")
         return None
 
     async def execute(self, params: Dict[str, Any]) -> str:
@@ -519,6 +588,7 @@ class TranslateTool(AsyncAgentTool):
         logger.info(f"Medium text translation completed in {len(translated_parts)} chunks ({failed_chunks} failed)")
         return final_result
     
+
 class GenerateDocumentTool(AsyncAgentTool):
     def __init__(self):
         super().__init__(
@@ -624,11 +694,16 @@ Tool Selection Rules:
 - First: document analysis (if no previous analysis exists) OR rag_chat (for subsequent queries or short summaries on the same document) (for content)
 - Then: translate_text (for translation)
 
+**TRANSLATION VALIDATION**: When planning translation, ensure quality by:
+- Checking for garbage patterns in results
+- Auto-fallback to Gemini if Argos translation produces garbage
+- Return original text with note if both fail
+
 Examples:
-- No context: [{{"tool":"general_chat","params":{{"user_question":"What is IPC 420"}}}}]
-- Specific Q with doc: [{{"tool":"rag_chat","params":{{"document_id":"1234","question":"What does this document say about X?"}}}}]
-- Analysis with doc: [{{"tool":"document_analysis","params":{{"document_id":"1234"}}}}]
-- Summarize + translate: [{{"tool":"document_analysis","params":{{"document_id":"1234"}}}}, {{"tool":"translate_text","params":{{"text":"RESULT_FROM_PREVIOUS","source_lang":"en","target_lang":"hi"}}}}]
+- No context: [{"tool":"general_chat","params":{"user_question":"What is IPC 420"}}]
+- Specific Q with doc: [{"tool":"rag_chat","params":{"document_id":"1234","question":"What does this document say about X?"}}]
+- Analysis with doc: [{"tool":"document_analysis","params":{"document_id":"1234"}}]
+- Summarize + translate: [{"tool":"document_analysis","params":{"document_id":"1234"}}, {"tool":"translate_text","params":{"text":"RESULT_FROM_PREVIOUS","source_lang":"en","target_lang":"hi"}}]
 
 Respond now:
 """)
@@ -646,6 +721,7 @@ CRITICAL RULES:
 4. ONLY use information from the tool results - DO NOT add external information
 5. If no useful tool results are available, respond with "I don't have enough information to answer that."
 6. When sources are provided, create a coherent response based on that source content
+7. TRANSLATION QUALITY CHECK: If translation result contains patterns like "A person who is a person", "To make a good way", excessive asterisks, or meaningless repetition, ignore the translation and use the original text instead
 
 Synthesize the tool results into a clear, well-formatted response. Preserve all legal information while improving readability.
 """)
@@ -672,6 +748,41 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             del self.analyzed_docs[doc_id]
             logger.info(f"Invalidated analysis cache for document {doc_id}")
     # --------------------------------------------------------------------------
+
+    def _is_translation_garbage_at_integration(self, text: str) -> bool:
+        """Quick garbage detection at integration level."""
+        if not text:
+            return False
+            
+        garbage_indicators = [
+            r'A person who is a person',
+            r'A person who has been a very important, but is a very important',
+            r'a small, a small, a small',
+            r'To make a (?:good way|word|price)',
+            r'\*{20,}',  # 20+ asterisks
+            r'_{20,}',   # 20+ underscores
+            r'Affected by the scent of abbey',
+            r'\[+\]\s*\[+\]',  # Repeated [+] patterns
+        ]
+        
+        return any(re.search(pattern, text, re.IGNORECASE) for pattern in garbage_indicators)
+
+    async def _gemini_integration_fallback(self, text: str, src: str, tgt: str) -> str:
+        """Gemini fallback at integration level."""
+        try:
+            lang_names = {'en': 'English', 'hi': 'Hindi', 'es': 'Spanish', 'fr': 'French', 'bn': 'Bengali', 'ur': 'Urdu'}
+            src_name = lang_names.get(src, src.upper())
+            tgt_name = lang_names.get(tgt, tgt.upper())
+            
+            prompt = f"Translate this text from {src_name} to {tgt_name}. Return only the translated text:\n\n{text}"
+            response = await self.llm.ainvoke([HumanMessage(content=prompt)])
+            
+            if response and response.content:
+                return response.content.strip()
+            return None
+        except Exception as e:
+            logger.error(f"Integration-level Gemini fallback failed: {e}")
+            return None
     
     def _extract_content_for_chaining(self, result_data: Dict) -> str:
         """Extract the right content for chaining to next tool."""
@@ -867,8 +978,8 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             used.append(name)
             intermediate.append({"tool": name, "params": params, "result": res})
 
-        # Integration with fallback
-        final_resp = await self._integrate_results_with_fallback(user_input, results, output_lang)
+        # Enhanced integration with translation validation
+        final_resp = await self._integrate_results_with_enhanced_validation(user_input, results, output_lang)
 
         # Auto-translate if needed
         if not translation_performed and input_lang != output_lang and output_lang != "en":
@@ -907,9 +1018,8 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             "processing_language": input_lang
         }
 
-
-    async def _integrate_results_with_fallback(self, user_input: str, results: List[Dict], output_lang: str) -> str:
-        """Enhanced integration with intelligent fallback logic."""
+    async def _integrate_results_with_enhanced_validation(self, user_input: str, results: List[Dict], output_lang: str) -> str:
+        """Enhanced integration with translation validation and fallback logic."""
         if not results:
             return "No results were generated."
         
@@ -917,6 +1027,24 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
         error_results = [r for r in results if isinstance(r["result"], str) and r["result"].startswith("Error:")]
         if error_results:
             return f"Errors occurred: {'; '.join([r['result'] for r in error_results])}"
+        
+        # NEW: Check for garbage translations in results and attempt fallback
+        for i, result in enumerate(results):
+            if result["tool"] == "translate_text":
+                translated_text = result["result"]
+                if self._is_translation_garbage_at_integration(translated_text):
+                    logger.warning(f"Garbage translation detected at integration level")
+                    
+                    # Attempt to find original text for retranslation
+                    original_text = self._extract_original_text_for_retranslation(results, i)
+                    if original_text:
+                        gemini_translation = await self._gemini_integration_fallback(original_text, "en", output_lang)
+                        if gemini_translation and not self._is_translation_garbage_at_integration(gemini_translation):
+                            result["result"] = gemini_translation
+                            logger.info("Successfully replaced garbage translation with Gemini fallback")
+                        else:
+                            result["result"] = f"{original_text}\n\n[Note: Translation failed, showing original text]"
+                            logger.info("Gemini fallback also failed, returning original text")
         
         # Special handling for single RAG result - be more conservative
         if len(results) == 1 and results[0]["tool"] == "rag_chat":
@@ -976,6 +1104,23 @@ Synthesize the tool results into a clear, well-formatted response. Preserve all 
             logger.error(f"Integration failed: {e}")
             return self._fallback_integration(results)
 
+    def _extract_original_text_for_retranslation(self, results: List[Dict], translation_index: int) -> str:
+        """Extract the original text that was supposed to be translated."""
+        if translation_index > 0:
+            # Look at the previous result to find the original content
+            previous_result = results[translation_index - 1]
+            if previous_result["tool"] == "document_analysis":
+                return self.extract_summary_block(str(previous_result["result"]))
+            elif previous_result["tool"] == "rag_chat":
+                if isinstance(previous_result["result"], dict):
+                    return previous_result["result"].get("answer", "")
+            return str(previous_result["result"])
+        return None
+
+    async def _integrate_results_with_fallback(self, user_input: str, results: List[Dict], output_lang: str) -> str:
+        """Legacy method - redirects to enhanced validation."""
+        return await self._integrate_results_with_enhanced_validation(user_input, results, output_lang)
+
     def _fallback_integration(self, results: List[Dict]) -> str:
         """Enhanced fallback when integration fails."""
         if len(results) == 1:
@@ -1033,7 +1178,7 @@ class AgentService:
             DocumentAnalysisTool(),
             RagChatTool(),
             BatchQuestionsTool(),
-            TranslateTool(),
+            TranslateTool(llm=self.llm),  # PASS LLM INSTANCE
             GenerateDocumentTool(),
             DocumentInfoTool(),
             GetTemplatesTool(),
@@ -1045,9 +1190,16 @@ class AgentService:
 
     async def invoke(self, message: str, document_id: Optional[str] = None, 
                     session_id: Optional[str] = None, input_language: Optional[str] = None, 
-                    output_language: Optional[str] = None):
+                    output_language: Optional[str] = None, reset_caches: bool = False):
         if not self.initialized:
             await self.initialize()
+
+        # Add cache reset option for debugging
+        if reset_caches:
+            logger.info("Resetting caches due to reset_caches=True")
+            if hasattr(self.executor, 'analyzed_docs'):
+                self.executor.analyzed_docs.clear()
+            self.reset_translation_service()
 
         clean_context = ""
         if document_id and isinstance(document_id, str) and document_id.strip():
@@ -1079,6 +1231,19 @@ class AgentService:
         )
         result["session_id"] = session_id or result.get("session_id") or str(uuid.uuid4())
         return result
+
+    def reset_translation_service(self):
+        """Reset translation service cache - useful for debugging translation issues."""
+        try:
+            # Reset TranslateTool failures if it exists
+            for tool in self.executor.tools.values() if self.executor else []:
+                if hasattr(tool, '_translation_failures'):
+                    tool._translation_failures.clear()
+                    logger.info("Translation tool cache reset successfully")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to reset translation service: {e}")
+            return False
 
     def get_capabilities(self) -> Dict[str, Any]:
         return {
