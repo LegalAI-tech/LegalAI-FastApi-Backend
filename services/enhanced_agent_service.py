@@ -147,61 +147,82 @@ class TranslateTool(AsyncAgentTool):
         )
 
     def _clean_text_for_translation(self, text: str) -> str:
-        """Clean text to improve translation quality."""
-        # Remove markdown formatting that confuses Argos Translate
-        cleaned = re.sub(r'\*\*(.*?)\*\*', r'\1', text)  # Remove **bold**
-        cleaned = re.sub(r'\*(.*?)\*', r'\1', cleaned)    # Remove *italic*
-        cleaned = re.sub(r'#{1,6}\s*', '', cleaned)       # Remove headers
+        """Minimal cleaning to preserve content integrity."""
+        # Only remove excessive whitespace and normalize line breaks
+        cleaned = re.sub(r'\n{3,}', '\n\n', text)  # Limit line breaks
+        cleaned = re.sub(r'[ \t]+', ' ', cleaned)   # Normalize spaces
         
-        # Remove excessive formatting characters
-        cleaned = re.sub(r'[*#_`]{3,}', '', cleaned)
-        cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)      # Limit line breaks
-        
-        # Remove bullet points and list formatting
-        cleaned = re.sub(r'^[\*\-\+]\s*', '', cleaned, flags=re.MULTILINE)
+        # Keep markdown formatting but simplify excessive formatting
+        cleaned = re.sub(r'\*{4,}', '***', cleaned)  # Limit asterisks to max 3
+        cleaned = re.sub(r'#{4,}', '###', cleaned)   # Limit hashes to max 3
         
         return cleaned.strip()
 
     def _is_translation_garbage(self, original: str, translated: str) -> bool:
-        """Check if translation looks like garbage."""
-        if not translated or len(translated.strip()) < 10:
+        """Enhanced garbage detection with better patterns."""
+        if not translated or len(translated.strip()) < 5:
+            return True
+        
+        # Calculate ratio of meaningful content
+        total_chars = len(translated)
+        
+        # Count problematic patterns
+        asterisk_count = len(re.findall(r'\*', translated))
+        repeated_chars = len(re.findall(r'(.)\1{4,}', translated))  # 5+ repeated chars
+        garbage_words = len(re.findall(r'\b(alt|abbey|person who is a person)\b', translated.lower()))
+        english_in_translation = len(re.findall(r'\b[A-Za-z]{3,}\b', translated))
+        
+        # Garbage indicators
+        if asterisk_count > total_chars * 0.3:  # More than 30% asterisks
+            return True
+        if repeated_chars > 10:  # Too many repeated characters
+            return True
+        if garbage_words > 0:  # Known garbage patterns
+            return True
+        if english_in_translation > len(original.split()) * 0.5:  # Too much untranslated English
             return True
             
-        # Check for repeated patterns that indicate failed translation
-        garbage_patterns = [
-            r'\*{5,}',                    # Multiple asterisks
-            r'[A-Za-z]{50,}',            # Very long English words
-            r'(alt|abbey|person who is a person)', # Known garbage patterns
-            r'English[A-Za-z\u4e00-\u9fff\u0600-\u06ff]{20,}', # Mixed language strings
-            r'[\*=]{10,}',               # Long separator lines
-            r'\?{5,}',                   # Multiple question marks
-        ]
-        
-        for pattern in garbage_patterns:
-            if re.search(pattern, translated):
-                return True
-        
         return False
 
-    def _restore_basic_formatting(self, original: str, translated: str) -> str:
-        """Add basic structure back to translated text."""
-        lines = translated.split('\n')
-        formatted_lines = []
+    def _validate_translation_quality(self, original: str, translated: str) -> Dict[str, Any]:
+        """Comprehensive translation quality assessment."""
+        # Basic length check - translation shouldn't be drastically different in length
+        orig_len = len(original.split())
+        trans_len = len(translated.split())
         
-        for line in lines:
-            line = line.strip()
-            if not line:
-                continue
-                
-            # Add bullets for list items (detect key terms)
-            if any(word in line.lower() for word in ['contract:', 'payment:', 'performance:', 'breach:', 'relief:']):
-                formatted_lines.append(f"• {line}")
-            elif line.endswith(':') and len(line) < 100:
-                formatted_lines.append(f"**{line}**")
-            else:
-                formatted_lines.append(line)
+        length_ratio = trans_len / orig_len if orig_len > 0 else 0
         
-        return '\n\n'.join(formatted_lines)
+        # Quality indicators
+        quality_score = 1.0
+        issues = []
+        
+        # Length ratio check (should be between 0.5 and 3.0 for most language pairs)
+        if length_ratio < 0.3 or length_ratio > 5.0:
+            quality_score -= 0.4
+            issues.append(f"Unusual length ratio: {length_ratio:.2f}")
+        
+        # Character encoding issues
+        if '�' in translated or '\ufffd' in translated:
+            quality_score -= 0.3
+            issues.append("Character encoding issues detected")
+        
+        # Excessive formatting
+        format_chars = len(re.findall(r'[*#_`=\-]{3,}', translated))
+        if format_chars > 20:
+            quality_score -= 0.3
+            issues.append("Excessive formatting characters")
+        
+        # Repeated patterns
+        if len(re.findall(r'(.{3,})\1{2,}', translated)) > 2:
+            quality_score -= 0.4
+            issues.append("Repeated content patterns")
+        
+        return {
+            "quality_score": max(0, quality_score),
+            "issues": issues,
+            "length_ratio": length_ratio,
+            "is_acceptable": quality_score > 0.5
+        }
 
     async def execute(self, params: Dict[str, Any]) -> str:
         text = params.get("text", "")
@@ -211,71 +232,95 @@ class TranslateTool(AsyncAgentTool):
         if not text or not src or not tgt:
             return "Error: text, source_lang, and target_lang are required."
         
+        if src == tgt:
+            return text
+            
         logger.info(f"Translating {len(text)} chars from {src} to {tgt}")
         
-        # Clean text before translation
+        # Minimal cleaning to preserve content
         cleaned_text = self._clean_text_for_translation(text)
-        logger.info(f"Cleaned text length: {len(cleaned_text)} chars")
         
         try:
-            # For very long texts, translate in chunks - but use larger chunks
-            if len(cleaned_text) > 2000:  # Increased threshold
-                # Split by paragraphs first, then by sentences if still too long
-                paragraphs = cleaned_text.split('\n\n')
-                translated_parts = []
-                
-                current_chunk = ""
-                for paragraph in paragraphs:
-                    # If adding this paragraph keeps us under 800 chars, add it
-                    if len(current_chunk + paragraph) < 800 and current_chunk:
-                        current_chunk += "\n\n" + paragraph
-                    else:
-                        # Translate current chunk if it exists
-                        if current_chunk:
-                            translated_chunk = await asyncio.get_event_loop().run_in_executor(
-                                None, translate_text, current_chunk, src, tgt
-                            )
-                            if not self._is_translation_garbage(current_chunk, translated_chunk):
-                                translated_parts.append(translated_chunk)
-                            else:
-                                translated_parts.append(current_chunk)
-                        
-                        # Start new chunk
-                        current_chunk = paragraph
-                
-                # Don't forget the last chunk
-                if current_chunk:
-                    translated_chunk = await asyncio.get_event_loop().run_in_executor(
-                        None, translate_text, current_chunk, src, tgt
-                    )
-                    if not self._is_translation_garbage(current_chunk, translated_chunk):
-                        translated_parts.append(translated_chunk)
-                    else:
-                        translated_parts.append(current_chunk)
-                
-                result = '\n\n'.join(translated_parts)
-                logger.info(f"Chunked translation completed in {len(translated_parts)} parts")
-            else:
-                # Normal translation for shorter text
+            # For shorter texts, translate directly
+            if len(cleaned_text) <= 1500:
                 result = await asyncio.get_event_loop().run_in_executor(
                     None, translate_text, cleaned_text, src, tgt
                 )
+                
+                # Quality check
+                quality_info = self._validate_translation_quality(cleaned_text, result)
+                
+                if not quality_info["is_acceptable"]:
+                    logger.warning(f"Translation quality issues: {quality_info['issues']}")
+                    return f"{cleaned_text}\n\n[Note: Translation quality was poor, showing original text]"
+                
+                logger.info(f"Translation completed successfully (quality: {quality_info['quality_score']:.2f})")
+                return result
             
-            # Check translation quality
-            if self._is_translation_garbage(cleaned_text, result):
-                logger.warning("Translation appears to be garbage, returning formatted original")
-                return f"{cleaned_text}\n\n[Note: Translation to {tgt} unavailable, showing original text]"
-            
-            # Add basic formatting back
-            formatted_result = self._restore_basic_formatting(text, result)
-            
-            logger.info(f"Translation completed successfully, output length: {len(formatted_result)} chars")
-            return formatted_result
-            
+            else:
+                # For longer texts, use sentence-based chunking
+                return await self._translate_long_text(cleaned_text, src, tgt)
+                
         except Exception as e:
             logger.error(f"Translation failed: {e}")
             return f"{cleaned_text}\n\n[Note: Translation error occurred, showing original text]"
 
+    async def _translate_long_text(self, text: str, src: str, tgt: str) -> str:
+        """Handle long text translation with sentence-based chunking."""
+        # Split by sentences while preserving structure
+        sentences = re.split(r'([.!?]+\s+)', text)
+        translated_parts = []
+        current_chunk = ""
+        
+        for i, sentence in enumerate(sentences):
+            # Build chunks of reasonable size (aim for ~500 chars)
+            if len(current_chunk + sentence) < 500 or not current_chunk:
+                current_chunk += sentence
+            else:
+                # Translate current chunk
+                if current_chunk.strip():
+                    try:
+                        chunk_translation = await asyncio.get_event_loop().run_in_executor(
+                            None, translate_text, current_chunk.strip(), src, tgt
+                        )
+                        
+                        # Quick quality check for chunk
+                        if not self._is_translation_garbage(current_chunk, chunk_translation):
+                            translated_parts.append(chunk_translation)
+                        else:
+                            logger.warning("Chunk translation failed quality check, keeping original")
+                            translated_parts.append(current_chunk.strip())
+                    except Exception as e:
+                        logger.warning(f"Chunk translation failed: {e}")
+                        translated_parts.append(current_chunk.strip())
+                
+                # Start new chunk
+                current_chunk = sentence
+        
+        # Don't forget the last chunk
+        if current_chunk.strip():
+            try:
+                chunk_translation = await asyncio.get_event_loop().run_in_executor(
+                    None, translate_text, current_chunk.strip(), src, tgt
+                )
+                
+                if not self._is_translation_garbage(current_chunk, chunk_translation):
+                    translated_parts.append(chunk_translation)
+                else:
+                    translated_parts.append(current_chunk.strip())
+            except Exception:
+                translated_parts.append(current_chunk.strip())
+        
+        final_result = ' '.join(translated_parts)
+        
+        # Final quality assessment
+        quality_info = self._validate_translation_quality(text, final_result)
+        if not quality_info["is_acceptable"]:
+            logger.warning(f"Final translation rejected due to quality issues: {quality_info['issues']}")
+            return f"{text}\n\n[Note: Translation quality was poor, showing original text]"
+        
+        logger.info(f"Long text translation completed in {len(translated_parts)} chunks")
+        return final_result
 
 class GenerateDocumentTool(AsyncAgentTool):
     def __init__(self):
@@ -369,11 +414,11 @@ Context (document_id): {context}
 Language Context: Input={input_lang}, Output={output_lang}
 
 Tool Selection Rules:
-1. No context â†’ "general_chat"
-2. If context has document_id AND this is the first document analysis request OR the user explicitly requests a full or detailed document analysis (e.g., "detailed analysis", "full review", "comprehensive summary") â†’ "document_analysis"
-3. If context has document_id AND the user asks for shorter summaries, overviews, or specific questions about the document â†’ "rag_chat"
-4. If context has document_id AND user has multiple questions â†’ "batch_questions"
-5. Translation â†’ "translate_text"
+1. No context → "general_chat"
+2. If context has document_id AND this is the first document analysis request OR the user explicitly requests a full or detailed document analysis (e.g., "detailed analysis", "full review", "comprehensive summary") → "document_analysis"
+3. If context has document_id AND the user asks for shorter summaries, overviews, or specific questions about the document → "rag_chat"
+4. If context has document_id AND user has multiple questions → "batch_questions"
+5. Translation → "translate_text"
 6. Other tools: "generate_document", "get_document_info", "get_available_templates", "get_supported_languages", "get_system_status"
 
 **MULTI-STEP PROCESSING**: For queries like "summarize and translate", create multiple tool calls:
@@ -395,7 +440,7 @@ Target Output Language: {output_lang}
 Tool Results:
 {tool_results}
 
-Synthesize the tool results into a clear, well-formatted response. Preserve all legal information while improving readability.
+Synthesize the tool results into a clear, well-formatted response. Preserve all legal information while improving readability. ONLY use information from the tool results - DO NOT add external information.
 """)
         
     async def execute(self, user_input: str, context: str = "", input_lang: str = "en", output_lang: str = "en") -> Dict[str, Any]:

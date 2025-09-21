@@ -133,6 +133,8 @@ class RAGService:
             r"what.*document.*contain",
             r"what.*information.*document",
             r"summarize.*document",
+            r"summarization.*document",
+            r"summarise.*document",
             r"summary.*document",
             r"overview.*document",
             r"what.*this.*about",
@@ -617,7 +619,7 @@ class RAGService:
                 system_prompt = (
                     "You are a professional legal assistant. The user is asking for an overview or summary "
                     "of the document. Provide a comprehensive summary covering the main topics, key information, "
-                    "and document type. Use the document content provided.\n\n"
+                    "and document type. Use the document content provided only.\n\n"
                     "--- DOCUMENT CONTENT ---\n{context}\n--- END CONTENT ---"
                 )
             else:
