@@ -25,7 +25,7 @@ except Exception as e:
 
 # LangChain Setup for Auto-Generation
 try:
-    llm = ChatGoogleGenerativeAI(model="gemini-2.0-flash", google_api_key=settings.GEMINI_API_KEY)
+    llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash", google_api_key=settings.GEMINI_API_KEY)
     
     summarization_prompt = ChatPromptTemplate.from_messages([
         ("system", "You are an expert legal assistant. Your task is to write a concise, professional legal summary based on the facts provided."),

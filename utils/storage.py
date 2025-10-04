@@ -8,17 +8,8 @@ from utils.logger import logger
 api = HfApi()
 
 async def upload_to_hf_hub(file: UploadFile) -> str | None:
-    """
-    Uploads a file to the configured Hugging Face Dataset repository.
-
-    Args:
-        file: The file to be uploaded, received from a FastAPI endpoint.
-
-    Returns:
-        The public URL of the uploaded file, or None if the upload fails.
-    """
+    
     try:
-        # Construct the full repository ID from our settings
         repo_id = f"{settings.HF_USERNAME}/{settings.HF_STORAGE_REPO}"
         logger.info(f"Preparing to upload '{file.filename}' to HF Hub repo: {repo_id}")
 
@@ -26,10 +17,8 @@ async def upload_to_hf_hub(file: UploadFile) -> str | None:
         file_extension = file.filename.split('.')[-1] if '.' in file.filename else 'bin'
         path_in_repo = f"uploads/{uuid.uuid4()}.{file_extension}"
 
-        # Read the file content as bytes
         contents = await file.read()
 
-        # Upload the file using its byte content
         api.upload_file(
             path_or_fileobj=contents,
             path_in_repo=path_in_repo,

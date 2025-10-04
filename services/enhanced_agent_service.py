@@ -1556,7 +1556,7 @@ class AgentService:
         return {
             "name": "Nyay Mitra",
             "version": "2.0.0",
-            "model": "gemini-2.0-flash",
+            "model": "gemini-2.5-flash",
             "tools": [
                 {"name": t.name, "description": t.description, "params": t.parameter_schema}
                 for t in self.executor.tools.values()
@@ -1564,7 +1564,6 @@ class AgentService:
             "max_iterations": self.executor.max_iterations if self.executor else 6,
             "supported_languages": list(_INSTALLED_LANGUAGES.keys()),
             "disclaimer": "This is an AI assistant for educational purposes only. Consult a qualified legal professional.",
-            # NEW: Include deduplication capabilities
             "deduplication_enabled": True,
             "deduplication_stats": self.get_deduplication_stats()
         }
