@@ -65,7 +65,7 @@ class RAGService:
             # Initialize LLMs and embedding model
             logger.info("DEBUG: Initializing LLMs...")
             self.flash_llm = ChatGoogleGenerativeAI(
-                model="gemini-2.5-flash", 
+                model="gemini-2.5-flash-lite", 
                 temperature=0.3,
                 max_tokens=2048
             )

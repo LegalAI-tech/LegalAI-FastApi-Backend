@@ -859,7 +859,7 @@ Language Context: Input={input_lang}, Output={output_lang}
 Tool Selection Rules:
 1. No context → "general_chat"
 2. If context has document_id AND this is the first document analysis request OR the user explicitly requests a full or detailed document analysis (e.g., "detailed analysis", "full review", "comprehensive summary") → "document_analysis"
-3. If context has document_id AND the user asks for shorter summaries, overviews, or specific questions about the document → "rag_chat"
+3. If context has document_id AND the user asks for summaries, overviews, or specific questions about the document → "rag_chat"
 4. If context has document_id AND user has multiple questions → "batch_questions"
 5. Translation → "translate_text"
 6. Document deduplication → "check_document_duplicate" or "register_document"
@@ -892,15 +892,10 @@ Tool Results:
 {tool_results}
  
 CRITICAL RULES:
-1. If a RAG tool provided sources and content, use that content to answer the user's question - DO NOT ignore the sources
+1. If a RAG tool provided sources and content, use that content to answer the user's question 
 2. If the RAG tool answer seems generic or unhelpful, focus on the sources provided to create your response
 3. If a translation was performed, present the translated version as per the user's request
 4. ONLY use information from the tool results - DO NOT add external information
-5. If no useful tool results are available, respond with "I don't have enough information to answer that."
-6. When sources are provided, create a coherent response based on that source content
-7. TRANSLATION QUALITY CHECK: If translation result contains patterns like "A person who is a person", "To make a good way", excessive asterisks, or meaningless repetition, ignore the translation and use the original text instead
-8. If deduplication results are provided, clearly inform about duplicate status and existing document references
-
 Synthesize the tool results into a clear, well-formatted response. Preserve all legal information while improving readability.
 """)
         
@@ -1420,7 +1415,7 @@ class AgentService:
         if self.initialized:
             return
         self.llm = ChatGoogleGenerativeAI(
-            model="gemini-2.5-flash",
+            model="gemini-2.5-flash-lite",
             temperature=0.2,
             max_tokens=4096,
             google_api_key=settings.GEMINI_API_KEY
