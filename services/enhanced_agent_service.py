@@ -1415,7 +1415,7 @@ class AgentService:
         if self.initialized:
             return
         self.llm = ChatGoogleGenerativeAI(
-            model="gemini-2.5-flash-lite",
+            model="gemini-2.5-flash",
             temperature=0.2,
             max_tokens=4096,
             google_api_key=settings.GEMINI_API_KEY
