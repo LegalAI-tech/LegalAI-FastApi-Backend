@@ -49,7 +49,7 @@ Nyay Mitra is an AI backend service specifically designed for Indian legal syste
 
 ## API Documentation
 
-- **Interactive API Documentation:** `https://aryan195a-legal-ai-backend-1.hf.space/docs#/`
+- **Interactive API Documentation:** [https://aryan195a-legal-ai-backend-1.hf.space/docs#/]([SwaggerUI](https://aryan195a-legal-ai-backend-1.hf.space/docs#/))
 
 ## API Endpoints
 
