@@ -9,133 +9,221 @@ pinned: false
 license: mit
 ---
 
-# ⚖️ Legal AI Assistant Backend
+# ⚖️ Nyay Mitra - Legal AI Assistant Backend
 
-This Hugging Face Space hosts the central backend API for a comprehensive Legal AI application. It provides a suite of powerful services for document analysis, intelligent chat, translation, and document generation.
+AI-powered legal assistant backend with intelligent document analysis, multi-language support, and advanced RAG capabilities for Indian legal matters.
 
-Built by Team CodeCrafters.
+## Overview
 
-### Core Features
+Nyay Mitra is an AI backend service specifically designed for Indian legal systems. This service provides the AI processing layer for legal document analysis, intelligent chat, translation, and document generation. It is designed to work with a separate Node.js backend that handles database operations and authentication.
 
-* **Resilient Document Processing:** Upload a document to have it simultaneously classified by a specialist model and indexed for conversational chat.
-* **RAG-Powered Chat:** Ask specific questions about your uploaded documents and get factually grounded answers.
-* **On-Demand AI Analysis:** Generate a detailed summary and procedural suggestions for your documents with the click of a button.
-* **Multi-Directional Translation:** Translate legal text between multiple supported languages, including several regional Indian languages.
-* **Dynamic Document Generation:** Create formatted legal documents like notices, affidavits, and petitions from templates.
+**Architecture:**
+`Frontend Application → Node.js Backend (Auth/DB) → AI Backend (This Service) → External AI Services`
+
+*Built by Tejasvi Aryan.*
+
+## Key Capabilities
+
+- **Intelligent AI Agent**: Multi-tool reasoning engine with workflow automation
+- **Document Processing**: Upload, classify, and analyze legal documents
+- **RAG-Powered Q&A**: Ask questions about documents with contextual accuracy
+- **Multi-Language Support**: Translate between multiple languages including major Indian languages
+- **Document Generation**: Create legal documents from templates with AI assistance
+- **Language Detection**: Automatic detection and routing of translations
+- **Document Deduplication**: Prevent duplicate uploads with SHA-256 hashing
+- **Adaptive Analysis**: Smart document analysis based on size and complexity
+
+## Tech Stack
+
+| Component | Technology | Purpose |
+| :--- | :--- | :--- |
+| **Framework** | FastAPI 0.111.0 | Async API server |
+| **LLM** | Google Gemini 2.5 | AI reasoning and generation |
+| **Orchestration** | LangChain 0.1.20 | AI workflow management |
+| **RAG Engine** | LlamaIndex 0.10.34 | Document indexing |
+| **Vector Store**| ChromaDB 0.4.24 | Semantic search |
+| **Embeddings**| Gemini text-embedding-004 | Document vectorization |
+| **Translation**| Argos Translate 1.9.0 | Self-hosted translation |
+| **Storage** | Hugging Face Datasets | Document persistence |
+| **Templates** | Jinja2 3.1.4 | Document generation |
+
+## API Documentation
+
+- **Interactive API Documentation:** `https://aryan195a-legal-ai-backend-1.hf.space/docs#/`
+
+## API Endpoints
+
+### Agent Endpoints (Primary Interface)
+
+- **Chat with AI Agent**
+  `POST /api/v1/agent/chat`
+  Main conversational interface with intelligent reasoning, automatic language detection, and multi-step workflows.
+
+- **Upload Document and Chat**
+  `POST /api/v1/agent/upload-and-chat`
+  Upload a document for instant analysis with automatic duplicate detection and RAG indexing.
+
+- **Get Agent Capabilities**
+  `GET /api/v1/agent/capabilities`
+  Returns agent tools, supported languages, and system capabilities.
+
+- **Detect Language**
+  `POST /api/v1/agent/detect-language`
+  Detect the language of input text and suggest output language.
+
+- **Get Supported Languages**
+  `GET /api/v1/agent/languages`
+  List all languages available for translation.
+
+### Document Deduplication Endpoints
+
+- **Check for Duplicate**
+  `POST /api/v1/agent/deduplication/check`
+  Check if a document already exists using content hash.
+
+- **Register Document**
+  `POST /api/v1/agent/deduplication/register`
+  Register a new document in the deduplication system.
+
+- **Get Deduplication Stats**
+  `GET /api/v1/agent/deduplication/stats`
+  View statistics about cached documents and unique hashes.
+
+- **Get Document Metadata**
+  `GET /api/v1/agent/deduplication/metadata/{document_id}`
+  Retrieve metadata for a specific document.
+
+- **Remove from Cache**
+  `DELETE /api/v1/agent/deduplication/cache/{document_id}`
+  Remove a document from deduplication cache.
+
+- **Clear Cache**
+  `DELETE /api/v1/agent/deduplication/cache`
+  Clear entire deduplication cache.
+
+### RAG Chat Endpoints
+
+- **General Chat**
+  `POST /api/v1/chat`
+  General legal knowledge chatbot without document context.
+
+- **Document Q&A**
+  `POST /api/v1/chat/rag`
+  Ask specific questions about uploaded documents.
+
+- **Batch Questions**
+  `POST /api/v1/chat/rag/batch`
+  Process multiple questions about the same document efficiently.
+
+- **Document Info**
+  `GET /api/v1/chat/rag/document/{document_id}/info`
+  Get metadata and statistics about a specific document.
+
+### Translation Endpoints
+
+- **Translate Text**
+  `POST /api/v1/translate`
+  Translate text between any supported language pair.
+  *Supported Languages: English, Hindi, French, Urdu, Tamil, Bengali, Gujarati, Kannada, Malayalam, Telugu*
+
+- **Get Supported Languages**
+  `GET /api/v1/translate/languages`
+  List available translation languages.
+
+### Document Generation Endpoints
+
+- **List Templates**
+  `GET /api/v1/generate-document/templates`
+  Get available Jinja2 template files.
+
+- **Generate Document**
+  `POST /api/v1/generate-document`
+  Create a legal document from a template with provided data.
+
+### System Endpoints
+
+- **System Overview**
+  `GET /`
+  Service status, version info, and quick start guide.
+
+- **Health Check**
+  `GET /health`
+  Comprehensive health check of all services.
+
+- **RAG Status**
+  `GET /api/v1/status`
+  Current RAG service and indexing status.
+
+## Supported Languages
+
+- English (en)
+- Hindi (hi) - हिंदी
+- French (fr) - Français
+- Urdu (ur) - اردو
+- Tamil (tam) - தமிழ்
+- Bengali (bn) - বাংলা
+- Gujarati (gu) - ગુજરાતી
+- Kannada (kn) - ಕನ್ನಡ
+- Malayalam (ml) - മലയാളം
+- Telugu (te) - తెలుగు
+
+Translation works directly between languages or via English as a bridge language.
+
+## Performance Specifications
+
+- **Chunk Size**: 800 characters with 150 overlap
+- **Max Chunks per Query**: 12 (adaptive)
+- **Context Limit**: 8,000 tokens (~32,000 characters)
+- **Analysis Limit**: 20,000 tokens (~80,000 characters)
+- **Similarity Threshold**: 0.3
+- **Deduplication**: SHA-256 content hashing
+
+## Service Initialization
+
+Services initialize automatically on startup:
+
+1.  Translation Service (Argos Translate packages)
+2.  Language Detection Service (langdetect models)
+3.  RAG Service (LlamaIndex + ChromaDB)
+4.  Enhanced Agent Service (all tools + deduplication)
+5.  Background Re-indexing (HF Hub sync)
+
+Check initialization status at the `/health` endpoint.
+
+## Integration Notes
+
+This AI backend is designed to be called by your Node.js backend, which should:
+
+- Handle user authentication and authorization
+- Manage database operations
+- Route requests to this AI service
+- Process and cache responses as needed
+- Handle rate limiting and request validation
+
+The frontend should communicate with the Node.js backend, not directly with this AI service.
+
+## Legal Disclaimer
+
+This AI system is for informational and educational purposes only.
+
+- Does NOT provide legal advice
+- Does NOT replace qualified legal professionals
+- Does NOT guarantee accuracy or completeness
+- Should be verified by legal experts
+
+Always consult a qualified legal professional for specific legal matters.
+
+## Resources
+
+- **API Documentation**: `/docs`
+- **Health Check**: `/health`
+- **System Status**: `/`
+- **FastAPI**: [https://fastapi.tiangolo.com](https://fastapi.tiangolo.com)
+- **LangChain**: [https://langchain.com](https://langchain.com)
+- **LlamaIndex**: [https://docs.llamaindex.ai](https://docs.llamaindex.ai)
 
 ---
-
-## 🚀 Live API Documentation
-
-This is a backend service. To interact with the API, please use the interactive documentation automatically generated by FastAPI:
-
-**[Click here to open the Interactive API Docs](/docs)**
-
----
-
-## 🛠️ Tech Stack
-
-This backend is built with a modern, open-source, and free-tier-friendly stack:
-
-* **Framework:** FastAPI
-* **AI Orchestration:** LangChain
-* **Data Indexing:** LlamaIndex
-* **Vector Store:** ChromaDB (self-hosted)
-* **Storage:** Hugging Face Hub (Datasets)
-* **Translation:** Argos Translate (self-hosted)
-
----
-
-## 📚 API Endpoints Guide
-
-Here are the primary endpoints and how to use them.
-
-### 1. Document Processing
-
-#### `POST /document/upload-and-process`
-
-This is the main endpoint to start the workflow. It uploads, stores, classifies, and indexes your document in one resilient call.
-
-* **Input:** `multipart/form-data` with a `file` key.
-* **Example Request (`curl`):**
-    ```bash
-    curl -X POST "[https://your-space-name.hf.space/document/upload-and-process](https://your-space-name.hf.space/document/upload-and-process)" \
-         -F "file=@/path/to/your/document.pdf"
-    ```
-
-#### `POST /document/suggest`
-
-Get a full analysis and procedural suggestions for an uploaded document. Requires the `document_id` returned by the upload process.
-
-* **Input:** JSON body.
-* **Example Request:**
-    ```bash
-    curl -X POST "[https://your-space-name.hf.space/document/suggest](https://your-space-name.hf.space/document/suggest)" \
-         -H "Content-Type: application/json" \
-         -d '{
-               "document_id": "a1b2-c3d4-e5f6"
-             }'
-    ```
-
-### 2. Chat Endpoints
-
-All chat endpoints are prefixed with `/api/v1`.
-
-#### `POST /api/v1/chat/rag`
-
-Ask a specific question about a document you've already uploaded.
-
-* **Input:** JSON body.
-* **Example Request:**
-    ```bash
-    curl -X POST "[https://your-space-name.hf.space/api/v1/chat/rag](https://your-space-name.hf.space/api/v1/chat/rag)" \
-         -H "Content-Type: application/json" \
-         -d '{
-               "prompt": "What is the start date of the agreement?",
-               "document_id": "a1b2-c3d4-e5f6"
-             }'
-    ```
-
-#### `POST /api/v1/chat`
-
-Interact with the general legal knowledge chatbot (does not use your uploaded documents).
-
-* **Input:** JSON body.
-* **Example Request:**
-    ```bash
-    curl -X POST "[https://your-space-name.hf.space/api/v1/chat](https://your-space-name.hf.space/api/v1/chat)" \
-         -H "Content-Type: application/json" \
-         -d '{
-               "prompt": "What is a writ of habeas corpus?"
-             }'
-    ```
-
-### 3. Translation Endpoints
-
-All translation endpoints are prefixed with `/api/v1`.
-
-#### `POST /api/v1/translate`
-
-Translate text between any two supported languages.
-
-* **Input:** JSON body.
-* **Example Request:**
-    ```bash
-    curl -X POST "[https://your-space-name.hf.space/api/v1/translate](https://your-space-name.hf.space/api/v1/translate)" \
-         -H "Content-Type: application/json" \
-         -d '{
-               "text": "This is a test sentence.",
-               "source_lang": "en",
-               "target_lang": "hi"
-             }'
-    ```
-
-#### `GET /api/v1/translate/languages`
-
-Get a live list of currently supported language codes for translation.
-
-* **Input:** None.
-* **Example Request:**
-    ```bash
-    curl -X GET "[https://your-space-name.hf.space/api/v1/translate/languages](https://your-space-name.hf.space/api/v1/translate/languages)"
-    ```
+**Version**: 2.1.0
+**Last Updated**: 2025-01-07
+**Built by**: Team CodeCrafters
+**License**: MIT
