@@ -103,7 +103,7 @@ Users are advised to consult qualified legal professionals for specific legal ad
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc",
-    contact={"name": "Nyay Mitra Legal AI", "email": "support@nyaymitra.ai"},
+    contact={"name": "Nyay Mitra Legal AI", "email": "tejasviaryan225@gmail.com"},
     license_info={"name": "MIT", "url": "https://opensource.org/licenses/MIT"},
 )
 
@@ -111,7 +111,7 @@ Users are advised to consult qualified legal professionals for specific legal ad
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production, restrict to specific domains
+    allow_origins=["*"],  
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD", "PATCH"],
     allow_headers=["*"],
