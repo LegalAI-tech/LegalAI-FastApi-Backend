@@ -1,0 +1,343 @@
+IN THE COURT OF {{ court_name }}
+AT {{ court_location }}
+
+{{ case_type }} NO. {{ suit_number }} OF {{ year }}
+
+IN THE MATTER OF:
+
+{{ plaintiff_name }}
+{{ plaintiff_address }}
+                                                    ... PLAINTIFF
+
+VERSUS
+
+{{ defendant_name }}
+{{ defendant_address }}
+                                                    ... DEFENDANT
+
+WRITTEN STATEMENT
+UNDER ORDER VIII RULE 1 OF THE CODE OF CIVIL PROCEDURE, 1908
+
+TO,
+THE HON'BLE {{ court_designation }}
+
+The Defendant above-named most respectfully submits this Written Statement in answer to the Plaint filed by the Plaintiff and states as under:
+
+**PRELIMINARY OBJECTIONS:**
+
+**1. JURISDICTION:**
+
+1.1. That the present suit is not maintainable as this Hon'ble Court lacks territorial and pecuniary jurisdiction to entertain the present suit.
+
+1.2. {{ jurisdiction_objection }}
+
+1.3. That the cause of action, if any, did not arise within the jurisdiction of this Hon'ble Court.
+
+**2. CAUSE OF ACTION:**
+
+2.1. That the plaint does not disclose any cause of action against the Defendant.
+
+2.2. That the Plaintiff has failed to establish when and where the cause of action arose.
+
+2.3. {{ cause_of_action_objection }}
+
+**3. LIMITATION:**
+
+3.1. That the present suit is barred by limitation under Articles {{ limitation_article }} of the Limitation Act, 1963.
+
+3.2. {{ limitation_objection }}
+
+3.3. That the alleged cause of action, if any, arose on {{ alleged_cause_date }}, and the present suit filed on {{ suit_filing_date }} is beyond the prescribed limitation period.
+
+**4. VALUATION AND COURT FEES:**
+
+4.1. That the Plaintiff has grossly undervalued the suit for the purpose of court fees and jurisdiction.
+
+4.2. {{ valuation_objection }}
+
+4.3. That proper court fees have not been paid on the plaint.
+
+**5. NON-JOINDER/MISJOINDER OF PARTIES:**
+
+{% if party_objection %}
+5.1. {{ party_objection }}
+
+5.2. That necessary and proper parties have not been impleaded in the present suit.
+
+5.3. That the suit is liable to be dismissed for non-joinder of necessary parties.
+{% endif %}
+
+**6. RES JUDICATA:**
+
+{% if res_judicata %}
+6.1. That the present suit is barred by the principles of res judicata.
+
+6.2. {{ res_judicata_details }}
+
+6.3. That the matter in issue has already been directly and substantially decided in {{ previous_case_details }}.
+{% endif %}
+
+**7. ALTERNATIVE DISPUTE RESOLUTION:**
+
+{% if adr_objection %}
+7.1. That the parties are bound by an arbitration clause/mediation agreement dated {{ adr_agreement_date }}.
+
+7.2. {{ adr_clause_details }}
+
+7.3. That the present suit is premature and liable to be stayed/dismissed in view of the arbitration/mediation agreement.
+{% endif %}
+
+---
+
+**ADMISSION AND DENIAL OF FACTS:**
+
+**PARAGRAPH-WISE REPLY TO PLAINT:**
+
+**Para 1 of Plaint:**
+
+{{ para_1_reply }}
+
+**Para 2 of Plaint:**
+
+{{ para_2_reply }}
+
+**Para 3 of Plaint:**
+
+{{ para_3_reply }}
+
+**Para 4 of Plaint:**
+
+{{ para_4_reply }}
+
+**Para 5 of Plaint:**
+
+{{ para_5_reply }}
+
+**Para 6 of Plaint:**
+
+{{ para_6_reply }}
+
+{% if additional_paras %}
+{{ additional_paras }}
+{% endif %}
+
+**ADDITIONAL PARAGRAPHS (Facts Not Stated in Plaint):**
+
+That the contents of the remaining paragraphs of the plaint are either denied or not admitted for want of knowledge and the Plaintiff is put to strict proof thereof.
+
+---
+
+**FACTS STATED BY THE DEFENDANT:**
+
+**8. TRUE FACTS OF THE CASE:**
+
+8.1. {{ defendant_version_para_1 }}
+
+8.2. {{ defendant_version_para_2 }}
+
+8.3. {{ defendant_version_para_3 }}
+
+8.4. {{ defendant_version_para_4 }}
+
+8.5. {{ defendant_version_para_5 }}
+
+{% if additional_defendant_facts %}
+{{ additional_defendant_facts }}
+{% endif %}
+
+**9. NO CAUSE OF ACTION:**
+
+9.1. That the Defendant has not committed any wrong or breach as alleged by the Plaintiff.
+
+9.2. That the Plaintiff's claims are false, frivolous, and vexatious.
+
+9.3. {{ no_cause_of_action_details }}
+
+**10. CONDUCT OF PLAINTIFF:**
+
+10.1. That the Plaintiff has approached this Hon'ble Court with unclean hands.
+
+10.2. {{ plaintiff_conduct_details }}
+
+10.3. That the Plaintiff has suppressed material facts from this Hon'ble Court.
+
+**11. DOCUMENTS RELIED UPON:**
+
+11.1. That the Defendant relies upon the following documents in support of the Written Statement:
+
+{{ documents_list }}
+
+**12. LEGAL GROUNDS:**
+
+12.1. {{ legal_ground_1 }}
+
+12.2. {{ legal_ground_2 }}
+
+12.3. {{ legal_ground_3 }}
+
+{% if additional_legal_grounds %}
+{{ additional_legal_grounds }}
+{% endif %}
+
+**13. ESTOPPEL:**
+
+{% if estoppel_ground %}
+13.1. That the Plaintiff is estopped from claiming the relief sought.
+
+13.2. {{ estoppel_details }}
+{% endif %}
+
+**14. WAIVER:**
+
+{% if waiver_ground %}
+14.1. That the Plaintiff has waived his/her right to claim the relief.
+
+14.2. {{ waiver_details }}
+{% endif %}
+
+**15. SET-OFF/COUNTER-CLAIM:**
+
+{% if counterclaim %}
+15.1. WITHOUT PREJUDICE to the above submissions, the Defendant claims set-off/counter-claim against the Plaintiff.
+
+15.2. **Nature of Counter-Claim:**
+
+{{ counterclaim_nature }}
+
+15.3. **Facts Supporting Counter-Claim:**
+
+{{ counterclaim_facts }}
+
+15.4. **Amount Claimed in Counter-Claim:**
+
+Rs. {{ counterclaim_amount }}/- (Rupees {{ counterclaim_amount_words }})
+
+15.5. **Relief Sought in Counter-Claim:**
+
+{{ counterclaim_relief }}
+{% endif %}
+
+---
+
+**PRAYER:**
+
+In view of the facts and circumstances stated above, it is most respectfully prayed that this Hon'ble Court may be pleased to:
+
+(a) Dismiss the suit filed by the Plaintiff with costs;
+
+(b) {{ prayer_point_b }}
+
+{% if counterclaim %}
+(c) Allow the counter-claim of the Defendant and decree the same with costs;
+
+(d) Pass a decree in favour of the Defendant for Rs. {{ counterclaim_amount }}/- with interest;
+{% endif %}
+
+(e) Award costs of the suit to the Defendant;
+
+(f) Pass any other order as this Hon'ble Court may deem fit and proper in the interest of justice.
+
+AND for this act of kindness, the Defendant shall duty bound forever pray.
+
+---
+
+**LIST OF DOCUMENTS:**
+
+1. {{ document_1 }}
+2. {{ document_2 }}
+3. {{ document_3 }}
+4. {{ document_4 }}
+5. {{ document_5 }}
+{% if additional_documents %}
+{{ additional_documents }}
+{% endif %}
+
+---
+
+**VERIFICATION:**
+
+I, {{ defendant_name }}, the Defendant above-named, do hereby verify that the contents of paragraphs 1 to {{ total_paragraphs }} of the above Written Statement are true to my personal knowledge and belief and that I have not suppressed any material facts.
+
+I further verify that:
+- Paragraphs {{ admitted_paragraphs }} are admitted as stated by the Plaintiff
+- Paragraphs {{ denied_paragraphs }} are denied
+- Paragraphs {{ not_admitted_paragraphs }} are not admitted for want of knowledge
+
+Verified at {{ verification_place }} on this {{ verification_date }}.
+
+
+DEFENDANT
+
+_________________________
+({{ defendant_name }})
+
+
+THROUGH
+
+_________________________
+({{ defendant_counsel_name }})
+Advocate for Defendant
+Enrollment No: {{ defendant_counsel_enrollment_no }}
+
+
+Place: {{ filing_place }}
+Date: {{ filing_date }}
+
+---
+
+**SYNOPSIS:**
+
+{{ case_synopsis }}
+
+---
+
+**LIST OF DATES:**
+
+{{ suit_filing_date }}: Suit filed by Plaintiff
+{{ written_statement_filing_date }}: Written Statement filed by Defendant
+{{ alleged_cause_date }}: Alleged cause of action (as per Plaintiff)
+{% if previous_case_date %}
+{{ previous_case_date }}: Previous case decided (res judicata)
+{% endif %}
+
+---
+
+**CASE LAW RELIED UPON:**
+
+{% if case_law_1 %}
+1. {{ case_law_1 }}
+{% endif %}
+{% if case_law_2 %}
+2. {{ case_law_2 }}
+{% endif %}
+{% if case_law_3 %}
+3. {{ case_law_3 }}
+{% endif %}
+
+---
+
+**IMPORTANT NOTES:**
+
+**Time Limit for Filing Written Statement:**
+- Under Order V Rule 1 CPC: Within 30 days from service of summons
+- Extension: Maximum 90 days from first hearing (as per Order VIII Rule 1 amended)
+- Beyond 90 days: Court cannot extend time
+
+**Contents of Written Statement:**
+1. Preliminary objections (jurisdiction, limitation, etc.)
+2. Specific admission and denial of each paragraph
+3. Defence on merits
+4. Counter-claim/set-off (if any)
+5. Documents relied upon
+6. Verification
+
+**Legal Provisions:**
+- Order VIII Rule 1 CPC: Time limit and procedure
+- Order VIII Rule 2 CPC: New grounds of defence
+- Order VIII Rule 5 CPC: Defence to be specific
+- Order VIII Rule 6 CPC: Denial to be specific with reasons
+- Order VIII Rule 6A CPC: Counter-claim
+
+**Effect of Non-Filing:**
+- Under Order VIII Rule 10: Defendant may be ordered not to defend (ex parte decree)
+- Court may proceed to decide suit on merits

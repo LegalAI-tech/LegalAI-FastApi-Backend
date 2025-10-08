@@ -1,0 +1,110 @@
+VAKALATNAMA
+
+IN THE {{ court_name }}
+{{ court_location }}
+
+{{ case_type }} NO. {{ case_number }} OF {{ case_year }}
+
+IN THE MATTER OF:
+
+{{ case_title }}
+
+BETWEEN:
+
+{{ client_name }}
+Son/Daughter/Wife of {{ client_parentage }}
+Residing at: {{ client_address }}
+                                                                    ... {{ client_party_type }}
+
+AND
+
+{{ opponent_name }}
+Son/Daughter/Wife of {{ opponent_parentage }}
+Residing at: {{ opponent_address }}
+                                                                    ... {{ opponent_party_type }}
+
+---
+
+VAKALATNAMA
+
+I, {{ client_name }}, son/daughter/wife of {{ client_parentage }}, aged {{ client_age }} years, residing at {{ client_address }}, do hereby appoint and authorize:
+
+**ADVOCATE:**
+{{ advocate_name }}
+Enrollment No: {{ advocate_enrollment_no }}
+Chamber Address: {{ advocate_chamber_address }}
+Contact: {{ advocate_contact }}
+Email: {{ advocate_email }}
+
+to appear, act, and plead on my behalf in the above-mentioned matter pending before the {{ court_name }}, {{ court_location }}.
+
+**SCOPE OF AUTHORITY:**
+
+I hereby authorize the said Advocate to:
+
+1. File, present, and conduct the above-mentioned {{ case_type }} on my behalf
+2. Make all necessary applications, petitions, and submissions
+3. Appear before the Court on all hearing dates
+4. Cross-examine witnesses and make oral arguments
+5. File affidavits, documents, and written submissions
+6. Seek adjournments if necessary
+7. Agree to orders with the consent of the Court
+8. File appeals, revisions, or reviews as deemed fit
+9. Engage junior advocates or senior counsel if required
+10. Receive notices, orders, and judgments on my behalf
+11. {{ additional_powers }}
+
+**CASE DETAILS:**
+
+Nature of Case: {{ case_nature }}
+Brief Facts: {{ case_brief_facts }}
+
+**UNDERTAKING:**
+
+I undertake that:
+1. All facts stated by me are true to the best of my knowledge
+2. I shall cooperate fully with the Advocate in preparing the case
+3. I shall provide all necessary documents and evidence
+4. I shall be responsible for advocate's fees and court costs
+5. I shall comply with all legal and ethical obligations
+
+**FEES ARRANGEMENT:**
+
+{% if fee_structure %}
+{{ fee_structure }}
+{% else %}
+Fees to be discussed separately and paid as per mutually agreed terms.
+{% endif %}
+
+**REVOCATION:**
+
+This Vakalatnama shall remain in force until:
+- The matter is finally disposed of by the Court, OR
+- It is revoked by me in writing and intimation is given to the Court and the Advocate
+
+**VERIFICATION:**
+
+I verify that the contents of this Vakalatnama are true and correct to the best of my knowledge and belief. Nothing material has been concealed therefrom.
+
+Verified at {{ verification_place }} on {{ verification_date }}.
+
+CLIENT ({{ client_party_type }})
+
+________________________
+Signature
+
+Name: {{ client_name }}
+Date: {{ verification_date }}
+
+ACCEPTANCE BY ADVOCATE:
+
+I, {{ advocate_name }}, Advocate, Enrollment No: {{ advocate_enrollment_no }}, do hereby accept the above Vakalatnama and undertake to represent the client to the best of my ability in accordance with the Bar Council of India Rules and professional ethics.
+
+________________________
+Signature of Advocate
+
+Name: {{ advocate_name }}
+Enrollment No: {{ advocate_enrollment_no }}
+Date: {{ verification_date }}
+
+Place: {{ verification_place }}

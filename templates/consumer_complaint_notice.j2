@@ -1,0 +1,305 @@
+LEGAL NOTICE UNDER CONSUMER PROTECTION ACT, 2019
+
+Date: {{ notice_date }}
+Reference No: {{ reference_number }}
+
+BY REGISTERED POST A.D.
+
+To,
+{{ opposite_party_name }}
+{{ opposite_party_designation }}
+{{ opposite_party_address_line1 }}
+{{ opposite_party_address_line2 }}
+{{ opposite_party_city }}, {{ opposite_party_state }} - {{ opposite_party_pincode }}
+
+Subject: Legal Notice under Consumer Protection Act, 2019 for Deficiency in Service/Defective Goods/Unfair Trade Practice
+
+Dear Sir/Madam,
+
+UNDER INSTRUCTIONS FROM AND ON BEHALF OF MY CLIENT:
+
+Name: {{ complainant_name }}
+Address: {{ complainant_address }}
+Contact: {{ complainant_contact }}
+Email: {{ complainant_email }}
+(Hereinafter referred to as "My Client" / "Consumer")
+
+I, {{ advocate_name }}, Advocate, Enrollment No. {{ advocate_enrollment_no }}, do hereby serve upon you this Legal Notice under the Consumer Protection Act, 2019.
+
+**1. CONSUMER TRANSACTION DETAILS:**
+
+1.1. **Nature of Transaction:** {{ transaction_nature }}
+
+1.2. **Date of Transaction:** {{ transaction_date }}
+
+1.3. **Invoice/Bill Details:**
+   - Invoice No: {{ invoice_number }}
+   - Date: {{ invoice_date }}
+   - Amount: Rs. {{ transaction_amount }}/- (Rupees {{ transaction_amount_words }})
+
+1.4. **Product/Service Details:**
+{{ product_service_description }}
+
+1.5. **Payment Details:**
+   - Payment Method: {{ payment_method }}
+   - Payment Date: {{ payment_date }}
+   - Transaction ID: {{ transaction_id }}
+   - Amount Paid: Rs. {{ amount_paid }}/-
+
+**2. DEFICIENCY IN SERVICE / DEFECT IN GOODS:**
+
+2.1. That the product supplied/service rendered by you suffers from the following deficiencies/defects:
+
+{{ deficiency_description }}
+
+2.2. **Specific Defects/Deficiencies:**
+
+(a) {{ defect_1 }}
+(b) {{ defect_2 }}
+(c) {{ defect_3 }}
+{% if additional_defects %}
+{{ additional_defects }}
+{% endif %}
+
+2.3. That the product/service provided is not as per:
+- The terms and conditions agreed upon
+- The representations made by you
+- The standards prescribed under law
+- The reasonable expectations of a consumer
+
+**3. COMPLAINTS MADE TO OPPOSITE PARTY:**
+
+3.1. **First Complaint:**
+   - Date: {{ first_complaint_date }}
+   - Mode: {{ first_complaint_mode }}
+   - Complaint No: {{ first_complaint_number }}
+   - Response: {{ first_complaint_response }}
+
+3.2. **Second Complaint:**
+   - Date: {{ second_complaint_date }}
+   - Mode: {{ second_complaint_mode }}
+   - Response: {{ second_complaint_response }}
+
+{% if additional_complaints %}
+3.3. **Additional Complaints:**
+{{ additional_complaints }}
+{% endif %}
+
+3.4. That despite repeated complaints, you have failed to:
+- Rectify the defect/deficiency
+- Replace the defective product
+- Refund the money paid
+- Provide adequate compensation
+- Respond appropriately to complaints
+
+**4. UNFAIR TRADE PRACTICE (If Applicable):**
+
+{% if unfair_trade_practice %}
+4.1. That you have engaged in unfair trade practice as defined under Section 2(47) of the Consumer Protection Act, 2019:
+
+{{ unfair_trade_practice_description }}
+
+4.2. That such unfair trade practice includes:
+- False or misleading representations
+- Deceptive advertisement
+- Spurious products/services
+- Hoarding or destruction of goods
+- Refusal to sell goods
+- {{ other_unfair_practices }}
+{% endif %}
+
+**5. VIOLATION OF CONSUMER RIGHTS:**
+
+5.1. Your actions constitute violation of the following consumer rights under Section 2(9) of the Consumer Protection Act, 2019:
+
+(a) **Right to Safety:** {{ right_to_safety_violation }}
+
+(b) **Right to be Informed:** {{ right_to_information_violation }}
+
+(c) **Right to Choose:** {{ right_to_choose_violation }}
+
+(d) **Right to be Heard:** {{ right_to_be_heard_violation }}
+
+(e) **Right to Seek Redressal:** {{ right_to_redressal_violation }}
+
+(f) **Right to Consumer Education:** {{ right_to_education_violation }}
+
+**6. LOSS AND DAMAGES SUFFERED:**
+
+6.1. That as a result of your deficiency in service/defective goods, my client has suffered the following losses:
+
+(a) **Financial Loss:** Rs. {{ financial_loss }}/- towards {{ financial_loss_details }}
+
+(b) **Mental Agony and Harassment:** Rs. {{ mental_agony_amount }}/-
+
+(c) **Medical Expenses:** Rs. {{ medical_expenses }}/- (if physical injury caused)
+
+(d) **Loss of Time and Opportunity:** Rs. {{ time_loss_amount }}/-
+
+(e) **Other Consequential Losses:** Rs. {{ other_losses }}/-
+
+**Total Loss: Rs. {{ total_loss_amount }}/- (Rupees {{ total_loss_amount_words }})**
+
+6.2. **Impact on Consumer:**
+{{ impact_description }}
+
+**7. LEGAL PROVISIONS APPLICABLE:**
+
+7.1. **Consumer Protection Act, 2019:**
+
+Section 2(7): "Consumer" - My client falls within the definition
+Section 2(11): "Deficiency" - Your service suffers from deficiency
+Section 2(13): "Defect" - Product supplied is defective
+Section 2(47): "Unfair trade practice" - Your conduct constitutes unfair practice
+
+7.2. **Remedies Available under Section 14(1):**
+
+(a) Removal of defect from goods
+(b) Replacement of goods
+(c) Return of price paid
+(d) Payment of compensation
+(e) Withdrawal of hazardous goods
+(f) Discontinuance of unfair trade practice
+(g) Corrective advertisement
+(h) Adequate costs to consumer
+
+7.3. **Punitive Damages:**
+
+Under Section 87, the Consumer Commission may order punitive damages for deliberate violation.
+
+**8. DEMAND:**
+
+You are hereby called upon to, within {{ notice_period }} days from receipt of this notice:
+
+8.1. **Primary Demand:**
+{{ primary_demand }}
+
+8.2. **Alternative Relief:**
+{% if alternative_relief %}
+{{ alternative_relief }}
+{% else %}
+Refund the entire amount of Rs. {{ amount_paid }}/- paid by my client
+{% endif %}
+
+8.3. **Compensation:**
+Pay compensation of Rs. {{ compensation_claimed }}/- (Rupees {{ compensation_claimed_words }}) towards:
+- Refund/Replacement value: Rs. {{ refund_amount }}/-
+- Mental agony and harassment: Rs. {{ mental_agony_compensation }}/-
+- Litigation costs: Rs. {{ litigation_costs }}/-
+- Interest on delayed refund: Rs. {{ interest_amount }}/-
+
+8.4. **Apology:**
+{% if apology_required %}
+Issue a written apology for the inconvenience and deficiency in service.
+{% endif %}
+
+**9. NOTICE UNDER SECTION 45:**
+
+This notice is being issued under Section 45 of the Consumer Protection Act, 2019, which mandates that no complaint shall be entertained by the Consumer Commission unless the complainant has given a notice to the opposite party.
+
+**10. CONSEQUENCES OF NON-COMPLIANCE:**
+
+10.1. If you fail to comply with the demands within {{ notice_period }} days, my client shall be constrained to file a consumer complaint before:
+
+{% if complaint_jurisdiction == "district" %}
+**District Consumer Disputes Redressal Commission**
+(Value up to Rs. 1 Crore)
+{% elif complaint_jurisdiction == "state" %}
+**State Consumer Disputes Redressal Commission**
+(Value above Rs. 1 Crore up to Rs. 10 Crore)
+{% elif complaint_jurisdiction == "national" %}
+**National Consumer Disputes Redressal Commission**
+(Value above Rs. 10 Crore)
+{% endif %}
+
+10.2. In the consumer complaint, my client shall seek:
+- Refund/Replacement/Repair
+- Compensation for loss and damages
+- Punitive damages
+- Interest @ {{ interest_rate_claimed }}% per annum
+- Litigation costs
+- Any other relief deemed fit
+
+10.3. The Consumer Commission has power to:
+- Pass orders for compensation (Section 14)
+- Impose punitive damages (Section 87)
+- Issue directions for corrective measures
+- Ban sale of defective products
+- Award litigation costs
+
+**11. JURISDICTION:**
+
+11.1. The Consumer Commission at {{ commission_location }} shall have jurisdiction as:
+- The opposite party resides/carries on business here
+- The cause of action arose here
+- The consumer resides here
+
+**12. EVIDENCE AVAILABLE:**
+
+12.1. My client has the following evidence to prove the case:
+
+{% if evidence_list %}
+{{ evidence_list }}
+{% else %}
+- Original invoice/bill
+- Photographs/videos of defect
+- Correspondence with opposite party
+- Medical records (if applicable)
+- Expert opinion/test reports
+- Witness statements
+{% endif %}
+
+**13. MEDIATION/ALTERNATIVE DISPUTE RESOLUTION:**
+
+13.1. Without prejudice to the legal rights, my client is open to settle this matter through mediation under Section 37 of the Consumer Protection Act, 2019, if you respond positively within {{ mediation_response_period }} days.
+
+**14. REPLY ADDRESS:**
+
+All correspondence should be addressed to:
+
+{{ advocate_name }}
+Advocate for Consumer
+{{ advocate_chamber_address }}
+Contact: {{ advocate_contact }}
+Email: {{ advocate_email }}
+
+**15. DOCUMENTS ENCLOSED:**
+
+1. Copy of Invoice/Bill
+2. Copy of Complaint(s) made to opposite party
+3. Proof of payment
+4. {% if medical_documents %}Medical documents{% endif %}
+5. {% if photographs %}Photographs of defect{% endif %}
+6. {% if correspondence %}Email/Letter correspondence{% endif %}
+
+**TAKE NOTICE** that this is a final opportunity to settle the matter amicably. Failure to respond will result in legal action before the Consumer Commission without further reference to you.
+
+Yours faithfully,
+
+{{ advocate_name }}
+Advocate for Consumer
+Enrollment No: {{ advocate_enrollment_no }}
+Contact: {{ advocate_contact }}
+Email: {{ advocate_email }}
+
+Place: {{ notice_place }}
+Date: {{ notice_date }}
+
+---
+
+**IMPORTANT INFORMATION:**
+
+**Limitation Period:** 2 years from date of cause of action (Section 69)
+
+**Pecuniary Jurisdiction:**
+- District Commission: Up to Rs. 1 Crore
+- State Commission: Rs. 1 Crore to Rs. 10 Crore  
+- National Commission: Above Rs. 10 Crore
+
+**No Court Fee Required:** Consumer complaints are free of court fees
+
+**Simple Procedure:** Consumer forums follow simplified procedures
+
+**Speedy Disposal:** Cases to be decided within 3-5 months
+
+**Appeal Rights:** Appeal lies to higher commission within 30/45 days

@@ -1,0 +1,316 @@
+LEGAL NOTICE FOR DEFAMATION
+
+Date: {{ notice_date }}
+Reference No: {{ reference_number }}
+
+BY REGISTERED POST A.D. / SPEED POST / EMAIL
+
+To,
+{{ defamer_name }}
+{{ defamer_designation }}
+{{ defamer_address_line1 }}
+{{ defamer_address_line2 }}
+{{ defamer_city }}, {{ defamer_state }} - {{ defamer_pincode }}
+Email: {{ defamer_email }}
+
+Subject: Legal Notice for Defamation under Sections 499 & 500 IPC and Civil Defamation
+
+Dear Sir/Madam,
+
+UNDER INSTRUCTIONS FROM AND ON BEHALF OF MY CLIENT:
+
+Name: {{ client_name }}
+Designation/Occupation: {{ client_designation }}
+Address: {{ client_address }}
+(Hereinafter referred to as "My Client")
+
+I, {{ advocate_name }}, Advocate practicing at {{ advocate_court }}, Enrollment No. {{ advocate_enrollment_no }}, do hereby serve upon you this Legal Notice for Defamation.
+
+**1. DEFAMATORY STATEMENT/PUBLICATION:**
+
+1.1. That you have made/published the following defamatory statement(s) about my client:
+
+**Date of Publication/Statement:** {{ defamation_date }}
+**Medium/Platform:** {{ defamation_medium }}
+**Statement/Content:**
+
+{{ defamatory_content }}
+
+{% if publication_reach %}
+1.2. That the said defamatory content was {{ publication_reach }}
+
+1.3. That the defamatory statement has been viewed/read by approximately {{ approximate_views }} persons.
+{% endif %}
+
+**2. NATURE OF DEFAMATION:**
+
+2.1. That the aforementioned statement(s) constitute:
+
+{% if libel %}
+✓ **LIBEL** (Defamation in permanent form - written, printed, posted online)
+{% endif %}
+
+{% if slander %}
+✓ **SLANDER** (Defamation in transient form - spoken words)
+{% endif %}
+
+2.2. That the statement(s) are:
+- False, baseless, and malicious
+- Calculated to lower the reputation of my client
+- Likely to cause injury to my client's reputation
+- Made with malafide intention to tarnish my client's image
+- Published/spoken to third parties
+
+**3. IMPACT ON CLIENT'S REPUTATION:**
+
+3.1. That my client is a {{ client_reputation_description }} and enjoys an impeccable reputation in the society.
+
+3.2. That the defamatory statement(s) have caused the following harm to my client:
+
+{{ harm_description }}
+
+3.3. That my client has suffered:
+- Mental agony, pain, and suffering
+- Loss of reputation and goodwill
+- Social embarrassment and humiliation
+- {% if business_loss %}Business/professional loss amounting to Rs. {{ business_loss_amount }}/-{% endif %}
+- {% if employment_impact %}{{ employment_impact }}{% endif %}
+
+**4. FALSITY OF ALLEGATIONS:**
+
+4.1. That the allegations made against my client are completely false, baseless, and without any foundation.
+
+4.2. That the truth is as follows:
+
+{{ truth_of_matter }}
+
+4.3. That you have failed to verify the facts before making such serious allegations.
+
+**5. MALICIOUS INTENT:**
+
+5.1. That the defamatory statement was made with malicious intent and with a deliberate design to injure my client's reputation.
+
+5.2. That {{ malicious_intent_evidence }}
+
+5.3. That you were fully aware that the statement was false but still chose to publish/speak it.
+
+**6. NO LAWFUL JUSTIFICATION:**
+
+6.1. That you have no lawful justification or excuse for making such defamatory statements.
+
+6.2. That the defamatory content does not fall under any of the exceptions provided under Section 499 IPC:
+- Not a matter of public interest
+- Not published in good faith
+- Not for protection of interest
+- Not privileged communication
+- Not fair comment on public conduct
+
+**7. LEGAL PROVISIONS APPLICABLE:**
+
+**A. CRIMINAL DEFAMATION:**
+
+7.1. Under Section 499 of the Indian Penal Code, 1860:
+"Whoever, by words either spoken or intended to be read, or by signs or by visible representations, makes or publishes any imputation concerning any person intending to harm, or knowing or having reason to believe that such imputation will harm, the reputation of such person, is said to defame that person."
+
+7.2. Under Section 500 IPC, punishment for defamation:
+"Whoever defames another shall be punished with simple imprisonment for a term which may extend to two years, or with fine, or with both."
+
+**B. CIVIL DEFAMATION:**
+
+7.3. That my client is also entitled to file a civil suit for damages for injury to reputation and seek compensation under tort law.
+
+7.4. That the following damages are claimable:
+- General damages for injury to reputation
+- Special damages for quantifiable losses
+- Exemplary/punitive damages for malicious defamation
+- Costs of litigation
+
+**8. DEMAND:**
+
+In view of the above facts and circumstances, you are hereby called upon to:
+
+8.1. **Immediately Remove/Delete** all defamatory content from {{ defamation_medium }} within {{ removal_period }} hours of receipt of this notice.
+
+8.2. **Issue Public Apology:** Publish an unconditional apology in the same medium/platform where the defamation was made, with equal or greater prominence, within {{ apology_period }} days.
+
+**Suggested Apology Text:**
+{{ suggested_apology_text }}
+
+8.3. **Pay Compensation:** Pay compensation of Rs. {{ compensation_amount }}/- (Rupees {{ compensation_amount_words }}) to my client towards:
+- Injury to reputation: Rs. {{ reputation_damage }}/- 
+- Mental agony and harassment: Rs. {{ mental_agony_amount }}/-
+- Business/Professional loss: Rs. {{ professional_loss_amount }}/-
+- Legal costs and expenses: Rs. {{ legal_costs }}/-
+
+8.4. **Undertaking:** Provide a written undertaking that you shall not repeat such defamatory statements in future.
+
+8.5. **Respond to Notice:** Reply to this notice within {{ reply_period }} days acknowledging your wrongdoing and confirming compliance.
+
+**9. NOTICE PERIOD:**
+
+You are given {{ notice_days }} days from the date of receipt of this notice to comply with the above demands.
+
+**10. CONSEQUENCES OF NON-COMPLIANCE:**
+
+10.1. If you fail to comply with the demands within the stipulated period, my client shall be constrained to initiate:
+
+**A. CRIMINAL PROCEEDINGS:**
+- File complaint under Sections 499 & 500 IPC before the Magistrate
+- You will be liable for imprisonment up to 2 years and/or fine
+- Criminal record will be created against you
+
+**B. CIVIL PROCEEDINGS:**
+- File civil suit for damages for defamation
+- Claim damages including general, special, and exemplary damages
+- Seek permanent injunction against repetition of defamatory statements
+- Claim interest and costs
+
+**C. OTHER LEGAL REMEDIES:**
+{% if online_defamation %}
+- Complaint under Section 67 of IT Act, 2000 for online defamation
+- Complaint to Cyber Crime Cell
+- Notice to platform/website for removal of content under Section 79 of IT Act
+{% endif %}
+- Complaint to relevant professional bodies (if applicable)
+- Complaint to police under Section 356 IPC (defamation)
+
+**11. EVIDENCE PRESERVED:**
+
+11.1. That my client has preserved the following evidence of defamation:
+
+{% if evidence_list %}
+{{ evidence_list }}
+{% else %}
+- Screenshots of the defamatory content
+- Archived web pages
+- Witness statements
+- Digital forensic evidence
+- Video/audio recordings (if applicable)
+{% endif %}
+
+11.2. That the evidence has been notarized and will be produced in legal proceedings if required.
+
+**12. DISCLAIMER:**
+
+This notice is issued without prejudice to all the rights, remedies, claims, and contentions of my client, all of which are expressly reserved.
+
+My client reserves the right to pursue all available legal remedies simultaneously or successively.
+
+**13. PRECEDENTS:**
+
+13.1. In **Subramanian Swamy v. Union of India (2016) 7 SCC 221**, the Hon'ble Supreme Court upheld the constitutional validity of criminal defamation laws.
+
+13.2. In **R. Rajagopal v. State of Tamil Nadu (1994) 6 SCC 632**, the Supreme Court held that right to reputation is a part of right to life under Article 21.
+
+{% if additional_case_laws %}
+{{ additional_case_laws }}
+{% endif %}
+
+**14. PLATFORM ACCOUNTABILITY (If Online Defamation):**
+
+{% if online_defamation %}
+14.1. That if the defamatory content is not removed, the intermediary/platform shall also be held liable under Section 79 of the IT Act, 2000.
+
+14.2. That notice is being sent to {{ platform_name }} to remove the defamatory content under their community guidelines and legal obligations.
+{% endif %}
+
+**15. URGENCY:**
+
+This matter requires your immediate attention. The defamatory content continues to cause irreparable harm to my client's reputation with each passing day.
+
+**16. REPLY ADDRESS:**
+
+Any communication/reply to this notice should be sent to:
+
+{{ advocate_name }}
+Advocate
+{{ advocate_chamber_address }}
+Contact: {{ advocate_contact }}
+Email: {{ advocate_email }}
+
+**17. MODE OF SERVICE:**
+
+This notice is being served upon you through:
+- Registered Post A.D.
+- Speed Post
+- Email: {{ defamer_email }}
+- {% if additional_service_mode %}{{ additional_service_mode }}{% endif %}
+
+Please acknowledge receipt of this notice immediately.
+
+**TAKE NOTICE** that if you fail to comply with the demands within the stipulated time, my client will have no option but to initiate appropriate legal action without any further notice to you, and you shall be solely responsible for all consequences.
+
+This notice is being issued in the interest of amicable settlement and to avoid prolonged litigation. However, failure to respond appropriately shall leave my client with no choice but to seek redress through Courts of Law.
+
+Yours faithfully,
+
+{{ advocate_name }}
+Advocate
+Enrollment No: {{ advocate_enrollment_no }}
+Chamber Address: {{ advocate_chamber_address }}
+Contact: {{ advocate_contact }}
+Email: {{ advocate_email }}
+
+Place: {{ notice_place }}
+Date: {{ notice_date }}
+
+---
+
+**ENCLOSURES:**
+
+1. Copy of defamatory content (screenshots/printouts)
+2. Evidence of publication/viewership
+3. Notarized affidavit
+4. {% if medical_certificate %}Medical certificate showing mental stress{% endif %}
+5. {% if business_documents %}Documents showing business loss{% endif %}
+
+---
+
+**ACKNOWLEDGMENT SLIP**
+
+I, {{ defamer_name }}, acknowledge receipt of the Legal Notice for Defamation dated {{ notice_date }} served by {{ advocate_name }} on behalf of {{ client_name }}.
+
+Date of Receipt: _________________
+
+Signature: _______________________
+
+Name: {{ defamer_name }}
+
+---
+
+**IMPORTANT NOTES:**
+
+1. **Criminal Defamation (Sections 499-500 IPC):**
+   - Cognizable offense
+   - Punishment: Up to 2 years imprisonment and/or fine
+   - Complaint to be filed before Magistrate
+
+2. **Civil Defamation:**
+   - Suit for damages under tort law
+   - No upper limit on damages
+   - Injunction can be sought
+
+3. **Online Defamation:**
+   - Section 67 of IT Act applicable
+   - Platform liability under Section 79
+   - Cyber crime complaint possible
+
+4. **Burden of Proof:**
+   - In criminal case: Prosecution must prove
+   - In civil case: Balance of probabilities
+   - Truth is a defense, but defendant must prove
+
+5. **Defenses Available:**
+   - Truth (if proved)
+   - Privileged communication
+   - Fair comment on public conduct
+   - Published in good faith
+
+6. **Jurisdiction:**
+   - Where defamation published
+   - Where plaintiff resides
+   - Where defendant resides
+
+7. **Limitation Period:**
+   - Civil: 1 year from date of defamation
+   - Criminal: No specific limitation, but prompt action advisable

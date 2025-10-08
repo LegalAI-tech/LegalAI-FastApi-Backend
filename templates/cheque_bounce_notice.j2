@@ -1,0 +1,351 @@
+LEGAL NOTICE UNDER SECTION 138 OF THE NEGOTIABLE INSTRUMENTS ACT, 1881
+
+Date: {{ notice_date }}
+Reference No: {{ reference_number }}
+
+BY REGISTERED POST A.D. / SPEED POST / COURIER
+
+To,
+{{ drawer_name }}
+{{ drawer_designation }}
+{{ drawer_address_line1 }}
+{{ drawer_address_line2 }}
+{{ drawer_city }}, {{ drawer_state }} - {{ drawer_pincode }}
+
+Dear Sir/Madam,
+
+UNDER INSTRUCTIONS FROM AND ON BEHALF OF MY CLIENT:
+
+Name: {{ payee_name }}
+Address: {{ payee_address }}
+Contact: {{ payee_contact }}
+(Hereinafter referred to as "My Client" / "Payee" / "Holder")
+
+I, {{ advocate_name }}, Advocate, Enrollment No. {{ advocate_enrollment_no }}, practicing at {{ advocate_court }}, do hereby serve upon you this Legal Notice under Section 138 of the Negotiable Instruments Act, 1881.
+
+**SUBJECT: LEGAL NOTICE FOR DISHONOUR OF CHEQUE UNDER SECTION 138 OF THE NEGOTIABLE INSTRUMENTS ACT, 1881**
+
+**1. FACTS OF THE CASE:**
+
+1.1. That you are the drawer of Cheque No. {{ cheque_number }}, dated {{ cheque_date }}, drawn on {{ bank_name }}, {{ bank_branch }}, for a sum of Rs. {{ cheque_amount }}/- (Rupees {{ cheque_amount_words }}) in favour of my client {{ payee_name }}.
+
+1.2. **Cheque Details:**
+   - Cheque No: {{ cheque_number }}
+   - Date: {{ cheque_date }}
+   - Amount: Rs. {{ cheque_amount }}/- (Rupees {{ cheque_amount_words }})
+   - Bank: {{ bank_name }}
+   - Branch: {{ bank_branch }}
+   - Account No: {{ account_number }}
+   - MICR Code: {{ micr_code }}
+   - IFSC Code: {{ ifsc_code }}
+
+**2. PURPOSE OF CHEQUE:**
+
+2.1. That the said cheque was issued by you in {{ cheque_purpose }}:
+
+{% if cheque_purpose_category == "debt" %}
+- Towards repayment of loan/debt of Rs. {{ debt_amount }}/-
+- Date of loan: {{ loan_date }}
+- Mode of payment: {{ payment_mode }}
+- Purpose: {{ loan_purpose }}
+{% elif cheque_purpose_category == "business" %}
+- Towards payment for goods/services supplied
+- Invoice No: {{ invoice_number }}
+- Invoice Date: {{ invoice_date }}
+- Nature of goods/services: {{ goods_services_description }}
+{% elif cheque_purpose_category == "advance" %}
+- As advance payment for {{ advance_purpose }}
+- Agreement Date: {{ agreement_date }}
+{% else %}
+{{ custom_cheque_purpose }}
+{% endif %}
+
+2.2. That the cheque was issued by you voluntarily and in discharge of your legally enforceable debt/liability towards my client.
+
+**3. PRESENTATION OF CHEQUE:**
+
+3.1. That my client presented the said cheque for encashment/collection on {{ presentation_date }} at {{ presentation_bank }}, {{ presentation_branch }}.
+
+3.2. **Presentation Details:**
+   - Date of Presentation: {{ presentation_date }}
+   - Bank where presented: {{ presentation_bank }}
+   - Branch: {{ presentation_branch }}
+   - Deposit Slip No: {{ deposit_slip_number }}
+
+**4. DISHONOUR OF CHEQUE:**
+
+4.1. That the said cheque was dishonoured by your banker on {{ dishonour_date }} with the following reason:
+
+**"{{ dishonour_reason }}"**
+
+4.2. **Cheque Return Memo Details:**
+   - Return Memo No: {{ return_memo_number }}
+   - Date: {{ dishonour_date }}
+   - Reason: {{ dishonour_reason }}
+
+4.3. That the common reasons for dishonour are:
+{% if dishonour_reason == "Insufficient Funds" or dishonour_reason == "Funds Insufficient" %}
+- "Insufficient Funds" / "Funds Insufficient"
+{% elif dishonour_reason == "Account Closed" %}
+- "Account Closed"
+{% elif dishonour_reason == "Payment Stopped" %}
+- "Payment Stopped by Drawer"
+{% elif dishonour_reason == "Signature Differs" %}
+- "Drawer's Signature Differs"
+{% elif dishonour_reason == "Funds Arrangement" %}
+- "Exceeds Arrangement"
+{% else %}
+- {{ dishonour_reason }}
+{% endif %}
+
+**5. LEGAL LIABILITY UNDER SECTION 138:**
+
+5.1. **Section 138 of the Negotiable Instruments Act, 1881** provides:
+
+*"Where any cheque drawn by a person on an account maintained by him with a banker for payment of any amount of money to another person from out of that account for the discharge, in whole or in part, of any debt or other liability, is returned by the bank unpaid, either because of the amount of money standing to the credit of that account is insufficient to honour the cheque or that it exceeds the amount arranged to be paid from that account by an agreement made with that bank, such person shall be deemed to have committed an offence and shall, without prejudice to any other provisions of this Act, be punished with imprisonment for a term which may be extended to two years, or with fine which may extend to twice the amount of the cheque, or with both."*
+
+5.2. **Essential Ingredients under Section 138:**
+
+(a) The cheque must be drawn on an account maintained by the drawer with a banker ✓
+(b) The cheque must be for payment of money to another person ✓
+(c) The cheque must be for discharge of any debt or liability ✓
+(d) The cheque must be presented within its validity period ✓
+(e) The cheque must be returned unpaid due to insufficient funds or exceeds arrangement ✓
+(f) The payee must serve a demand notice within 30 days of receiving dishonour memo ✓
+(g) The drawer must fail to pay within 15 days of receiving notice ✓
+
+5.3. All the above conditions are satisfied in the present case.
+
+**6. LEGALLY ENFORCEABLE DEBT:**
+
+6.1. That the cheque was issued by you in discharge of a legally enforceable debt/liability.
+
+6.2. **Nature of Debt/Liability:**
+
+{{ debt_liability_description }}
+
+6.3. **Supporting Documents:**
+{% if supporting_documents %}
+{{ supporting_documents }}
+{% else %}
+- Loan agreement dated {{ loan_agreement_date }}
+- Receipts of money given to you
+- Correspondence between parties
+- Bank statements showing transfer
+- Witness statements
+{% endif %}
+
+**7. DEMAND AND NOTICE:**
+
+7.1. This Legal Notice is being issued to you within 30 days of receiving the information of dishonour of the said cheque, as mandated under Section 138 of the Negotiable Instruments Act, 1881.
+
+7.2. **Date of Receipt of Dishonour Information:** {{ dishonour_information_date }}
+
+7.3. **Date of Issue of this Notice:** {{ notice_date }}
+
+7.4. **Days between dishonour information and notice:** {{ days_difference }} days (within 30 days ✓)
+
+**8. STATUTORY DEMAND:**
+
+I hereby call upon you, on behalf of my client, to make payment of the following amounts within **15 (FIFTEEN) DAYS** from the date of receipt of this notice:
+
+8.1. **Principal Amount:** Rs. {{ cheque_amount }}/- (Rupees {{ cheque_amount_words }})
+
+8.2. **Interest:** Rs. {{ interest_amount }}/- @ {{ interest_rate }}% per annum from {{ interest_start_date }} to {{ notice_date }}
+
+8.3. **Bank Charges:** Rs. {{ bank_charges }}/- (Cheque return charges and presentation charges)
+
+8.4. **Legal Notice Charges:** Rs. {{ legal_charges }}/-
+
+**TOTAL AMOUNT PAYABLE: Rs. {{ total_amount_payable }}/- (Rupees {{ total_amount_payable_words }})**
+
+**9. MODE OF PAYMENT:**
+
+9.1. The payment can be made through any of the following modes:
+
+(a) **Demand Draft / Pay Order:**
+Payable to "{{ payee_name }}" at {{ payment_city }}
+
+(b) **NEFT/RTGS/IMPS:**
+Account Name: {{ payee_account_name }}
+Account No: {{ payee_account_number }}
+Bank: {{ payee_bank_name }}
+Branch: {{ payee_branch }}
+IFSC Code: {{ payee_ifsc_code }}
+
+(c) **Cash Payment:**
+At the office of the undersigned advocate with proper receipt
+
+9.2. Upon making payment, please inform immediately at:
+Contact: {{ advocate_contact }}
+Email: {{ advocate_email }}
+
+**10. CONSEQUENCES OF NON-PAYMENT:**
+
+10.1. If you fail to make payment of the cheque amount within 15 days from the date of receipt of this notice, my client shall be constrained to initiate criminal proceedings against you under Section 138 of the Negotiable Instruments Act, 1881, without any further reference to you.
+
+10.2. **Legal Consequences:**
+
+(a) **Criminal Prosecution:** A criminal complaint shall be filed before the competent Judicial Magistrate/Metropolitan Magistrate within 30 days of expiry of 15 days notice period.
+
+(b) **Punishment under Section 138:**
+   - Imprisonment up to 2 years, OR
+   - Fine up to twice the cheque amount, OR
+   - Both imprisonment and fine
+
+(c) **Additional Liability under Section 141:**
+If you are a company/firm, the directors, partners, and persons in charge shall also be liable for prosecution.
+
+(d) **Compensation under Section 357 CrPC:**
+The court may also order compensation to be paid to the complainant.
+
+(e) **Interest and Costs:**
+The court may direct payment of interest at 18% per annum and litigation costs.
+
+(f) **Civil Suit:**
+Without prejudice to criminal proceedings, my client reserves the right to file a civil suit for recovery of money with interest and damages.
+
+**11. CRIMINAL LIABILITY - COGNIZABLE AND NON-BAILABLE:**
+
+11.1. The offence under Section 138 is:
+- Non-cognizable (Police cannot arrest without warrant)
+- Non-bailable (Bail is at court's discretion)
+- Compoundable (Can be settled with complainant's consent)
+- Triable by Magistrate
+
+11.2. **Court Fee on Complaint:** Nominal court fee as per state rules
+
+11.3. **Jurisdiction:** Complaint can be filed at:
+- Place where cheque was presented for payment, OR
+- Place where cheque was dishonoured, OR
+- Place where notice was served, OR  
+- Place where payee/complainant resides/works
+
+**12. PRESUMPTIONS UNDER SECTIONS 118 & 139:**
+
+12.1. As per **Section 118(a)** of the NI Act, it shall be presumed that the cheque was issued for consideration.
+
+12.2. As per **Section 139** of the NI Act, it shall be presumed that the cheque was issued for discharge of debt or liability.
+
+12.3. The burden of proving otherwise lies upon you (drawer).
+
+**13. NO DEFENCE AVAILABLE:**
+
+13.1. The following defences are NOT available under Section 138:
+
+(a) That the cheque was given as security
+(b) That the cheque was blank signed
+(c) That the date was filled later
+(d) That there was a dispute about debt
+(e) That the payee did not supply goods
+(f) That you informed about stop payment
+
+13.2. The only defence available is to prove that:
+- The cheque was not issued for any debt/liability
+- The notice was not served properly
+- Payment was made within 15 days of notice
+
+**14. LIMITATION PERIOD:**
+
+14.1. As per **Section 142(1)(b)**, the complaint must be filed within 30 days of expiry of 15 days notice period.
+
+14.2. **Timeline in this case:**
+
+- Cheque dishonoured: {{ dishonour_date }}
+- Dishonour information received: {{ dishonour_information_date }}
+- Legal Notice issued: {{ notice_date }}
+- 15 days notice period expires: {{ notice_expiry_date }}
+- Last date to file complaint: {{ complaint_last_date }}
+- Total time from dishonour to complaint: Within 1 year ✓
+
+**15. EVIDENCE AVAILABLE:**
+
+15.1. My client has the following evidence to prove the case beyond reasonable doubt:
+
+(a) Original Cheque (dishonoured)
+(b) Cheque Return Memo from bank
+(c) Bank statement showing dishonour
+(d) Proof of presentation
+(e) Postal receipt of this notice
+(f) Acknowledgment/AD card of notice
+(g) {{ additional_evidence }}
+
+**16. SETTLEMENT OPTION:**
+
+16.1. Without prejudice to legal rights, my client is willing to settle this matter amicably if you:
+
+(a) Pay the full amount of Rs. {{ total_amount_payable }}/- within 15 days
+(b) Provide a fresh cheque or demand draft
+(c) Execute a settlement deed/acknowledgment of debt
+(d) Pay in installments with security (if mutually agreed)
+
+16.2. Upon receipt of full payment, my client shall not initiate any criminal proceedings.
+
+**17. AMICABLE SETTLEMENT PREFERRED:**
+
+17.1. This notice is being issued in the spirit of law to provide you an opportunity to settle the matter before initiation of criminal proceedings.
+
+17.2. Criminal prosecution has serious consequences including:
+- Criminal record
+- Arrest warrant
+- Court appearances
+- Social stigma
+- Professional consequences
+- Difficulty in getting loans/credit
+
+17.3. It is in your interest to make payment immediately and avoid criminal litigation.
+
+**18. REPLY ADDRESS:**
+
+All correspondence and payments should be addressed to:
+
+{{ advocate_name }}
+Advocate for Complainant/Payee
+{{ advocate_chamber_address }}
+Contact: {{ advocate_contact }}
+Email: {{ advocate_email }}
+
+**19. DOCUMENTS ENCLOSED:**
+
+1. Photocopy of dishonoured cheque
+2. Photocopy of cheque return memo
+3. Photocopy of bank statement
+4. Photocopy of proof of debt/liability
+5. {{ additional_documents }}
+
+**20. FINAL WARNING:**
+
+This is the FINAL AND LAST OPPORTUNITY to settle the matter and avoid criminal prosecution. Non-payment within 15 days shall result in immediate filing of criminal complaint under Section 138 of the Negotiable Instruments Act, 1881.
+
+**TAKE NOTICE ACCORDINGLY.**
+
+Yours faithfully,
+
+{{ advocate_name }}
+Advocate for Complainant
+Enrollment No: {{ advocate_enrollment_no }}
+Practicing at: {{ advocate_court }}
+Chamber Address: {{ advocate_chamber_address }}
+Contact: {{ advocate_contact }}
+Email: {{ advocate_email }}
+
+Place: {{ notice_place }}
+Date: {{ notice_date }}
+
+---
+
+**IMPORTANT LEGAL PROVISIONS:**
+
+**Section 138 NI Act:** Dishonour of cheque for insufficiency of funds - Punishment up to 2 years or fine up to twice the cheque amount or both.
+
+**Section 139 NI Act:** Presumption in favour of holder.
+
+**Section 141 NI Act:** Liability of company and its officers.
+
+**Section 142 NI Act:** Cognizance of offences - 30 days from expiry of 15 days notice period.
+
+**Section 143 NI Act:** Power to try summarily.
+
+**Section 147 NI Act:** Offence compoundable.
+
+**Note:** This notice is issued within 30 days of receiving dishonour information and you have 15 days to make payment from receipt of this notice. Failure to pay will result in criminal complaint without further notice.

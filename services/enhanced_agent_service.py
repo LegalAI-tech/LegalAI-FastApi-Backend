@@ -649,22 +649,6 @@ class TranslateTool(AsyncAgentTool):
         return final_result
 
 
-class GenerateDocumentTool(AsyncAgentTool):
-    def __init__(self):
-        super().__init__(
-            "generate_document",
-            "Generate a document from a template.",
-            '{"template_name": "str", "template_data": "dict"}'
-        )
-
-    async def execute(self, params: Dict[str, Any]) -> str:
-        tpl = params.get("template_name", "").strip()
-        data = params.get("template_data", {})
-        if not tpl:
-            return "Error: template_name is required."
-        return await generate_document(tpl, data)
-
-
 class DocumentInfoTool(AsyncAgentTool):
     def __init__(self):
         super().__init__(
@@ -863,7 +847,7 @@ Tool Selection Rules:
 4. If context has document_id AND user has multiple questions → "batch_questions"
 5. Translation → "translate_text"
 6. Document deduplication → "check_document_duplicate" or "register_document"
-7. Other tools: "generate_document", "get_document_info", "get_available_templates", "get_supported_languages", "get_system_status"
+7. Other tools: "get_document_info", "get_available_templates", "get_supported_languages", "get_system_status"
 
 **MULTI-STEP PROCESSING**: For queries like "summarize and translate", create multiple tool calls:
 - First: document analysis (if no previous analysis exists) OR rag_chat (for subsequent queries or short summaries on the same document) (for content)
@@ -1425,8 +1409,7 @@ class AgentService:
             DocumentAnalysisTool(),
             RagChatTool(),
             BatchQuestionsTool(),
-            TranslateTool(llm=self.llm),  # PASS LLM INSTANCE
-            GenerateDocumentTool(),
+            TranslateTool(llm=self.llm),  
             DocumentInfoTool(),
             GetTemplatesTool(),
             GetLanguagesTool(),

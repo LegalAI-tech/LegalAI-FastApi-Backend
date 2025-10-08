@@ -1,0 +1,354 @@
+SETTLEMENT AGREEMENT / COMPROMISE DEED
+
+This Settlement Agreement ("Agreement") is made and entered into on {{ agreement_date }} at {{ agreement_place }}
+
+BETWEEN:
+
+**PARTY A (First Party):**
+Name: {{ party_a_name }}
+Son/Daughter/Wife of: {{ party_a_parentage }}
+Age: {{ party_a_age }} years
+Address: {{ party_a_address }}
+PAN: {{ party_a_pan }}
+Aadhaar: {{ party_a_aadhaar }}
+(Hereinafter referred to as "First Party")
+
+AND
+
+**PARTY B (Second Party):**
+Name: {{ party_b_name }}
+Son/Daughter/Wife of: {{ party_b_parentage }}
+Age: {{ party_b_age }} years
+Address: {{ party_b_address }}
+PAN: {{ party_b_pan }}
+Aadhaar: {{ party_b_aadhaar }}
+(Hereinafter referred to as "Second Party")
+
+(First Party and Second Party are collectively referred to as "Parties")
+
+---
+
+**REFERENCE TO DISPUTE:**
+
+{% if court_case_details %}
+**IN THE MATTER OF:**
+
+{{ court_name }}
+{{ case_type }} No. {{ case_number }} of {{ case_year }}
+
+{{ party_a_name }} ... {{ party_a_designation_in_case }}
+Versus
+{{ party_b_name }} ... {{ party_b_designation_in_case }}
+{% endif %}
+
+---
+
+**RECITALS:**
+
+**WHEREAS:**
+
+A. A dispute arose between the Parties regarding {{ dispute_subject_matter }}
+
+B. The dispute pertains to the following facts:
+
+{{ dispute_background }}
+
+{% if court_case_details %}
+C. A legal proceeding was initiated being {{ case_type }} No. {{ case_number }} of {{ case_year }} before the {{ court_name }}, {{ court_location }}.
+{% endif %}
+
+D. The Parties, desirous of settling their disputes amicably and avoiding protracted litigation, have agreed to enter into this Settlement Agreement on mutually acceptable terms.
+
+E. The Parties have arrived at this settlement after due deliberations, negotiations, and with independent legal advice.
+
+F. Both Parties acknowledge that this Settlement Agreement is entered into voluntarily, without any coercion, undue influence, fraud, or misrepresentation.
+
+**NOW THEREFORE, in consideration of the mutual promises, covenants, and agreements contained herein, the Parties agree as follows:**
+
+---
+
+**ARTICLE 1: SETTLEMENT TERMS**
+
+1.1. **Acknowledgment of Dispute:**
+
+Both Parties acknowledge that there existed a dispute between them concerning {{ dispute_nature }}.
+
+1.2. **Agreed Facts:**
+
+The Parties agree to the following facts:
+
+{{ agreed_facts }}
+
+1.3. **Settlement Amount/Consideration:**
+
+{% if settlement_amount %}
+In full and final settlement of all disputes, claims, and demands:
+
+(a) {{ payer_party }} shall pay to {{ receiver_party }} a sum of Rs. {{ settlement_amount }}/- (Rupees {{ settlement_amount_words }}) as settlement consideration.
+
+(b) **Payment Terms:**
+{{ payment_terms }}
+
+(c) **Payment Method:**
+{{ payment_method }}
+
+(d) **Payment Schedule:**
+{{ payment_schedule }}
+{% endif %}
+
+{% if property_settlement %}
+1.4. **Property Settlement:**
+
+{{ property_settlement_details }}
+{% endif %}
+
+{% if other_considerations %}
+1.5. **Other Considerations:**
+
+{{ other_considerations }}
+{% endif %}
+
+---
+
+**ARTICLE 2: MUTUAL RELEASE AND DISCHARGE**
+
+2.1. **General Release:**
+
+Upon fulfillment of the settlement terms, both Parties hereby release and forever discharge each other from all claims, demands, actions, causes of action, suits, debts, dues, accounts, bonds, covenants, contracts, agreements, damages, and liabilities of whatsoever nature, whether known or unknown, arising out of or connected with the subject matter of the dispute.
+
+2.2. **Specific Release:**
+
+Without prejudice to the generality of the foregoing, the Parties specifically release each other from:
+
+{{ specific_release_matters }}
+
+2.3. **No Further Claims:**
+
+The Parties covenant and agree that they shall not bring any claim, suit, action, or proceeding of any nature against each other relating to the subject matter of this Settlement Agreement.
+
+---
+
+**ARTICLE 3: WITHDRAWAL OF LEGAL PROCEEDINGS**
+
+{% if court_case_details %}
+3.1. That the Parties shall jointly file an application for withdrawal/compromise of {{ case_type }} No. {{ case_number }} of {{ case_year }} pending before the {{ court_name }}.
+
+3.2. That the Parties shall file a Joint Compromise Petition under Order XXIII Rule 3 of CPC / Section 320 CrPC / Section 89 CPC (as applicable) before the Hon'ble Court.
+
+3.3. That the Parties undertake to cooperate fully in obtaining orders from the Court for disposal of the matter on the basis of this Settlement Agreement.
+
+3.4. That the Parties shall bear their own costs of litigation.
+
+{% if cost_sharing %}
+3.5. Court costs/filing fees: {{ cost_sharing }}
+{% endif %}
+{% endif %}
+
+---
+
+**ARTICLE 4: REPRESENTATIONS AND WARRANTIES**
+
+4.1. **By Party A:**
+
+Party A represents and warrants that:
+- Has full legal capacity to enter into this Agreement
+- Has not assigned or transferred any claims to third parties
+- {{ party_a_representations }}
+
+4.2. **By Party B:**
+
+Party B represents and warrants that:
+- Has full legal capacity to enter into this Agreement  
+- Has not assigned or transferred any claims to third parties
+- {{ party_b_representations }}
+
+---
+
+**ARTICLE 5: CONFIDENTIALITY**
+
+5.1. The Parties agree that the terms of this Settlement Agreement and all negotiations leading to it shall be kept strictly confidential.
+
+5.2. Neither Party shall disclose the terms hereof to any third party except:
+- To their legal advisors
+- To the Court (if required for disposal of case)
+- As required by law
+- {{ confidentiality_exceptions }}
+
+5.3. Any breach of confidentiality clause shall entitle the aggrieved party to claim damages and other remedies.
+
+---
+
+**ARTICLE 6: NON-DISPARAGEMENT**
+
+6.1. Both Parties agree not to make any negative, derogatory, or disparaging statements about each other, whether written or oral, to any third party.
+
+6.2. Violation of this clause shall constitute breach of this Agreement and shall entitle the aggrieved party to seek appropriate remedies.
+
+---
+
+**ARTICLE 7: INDEMNITY**
+
+7.1. Each Party shall indemnify and hold harmless the other Party from and against any and all claims, losses, damages, costs, and expenses arising out of any breach of this Settlement Agreement.
+
+{{ indemnity_provisions }}
+
+---
+
+**ARTICLE 8: DEFAULT AND REMEDIES**
+
+8.1. **Event of Default:**
+
+An event of default shall occur if:
+- Non-payment of settlement amount as per schedule
+- Breach of any material term of this Agreement
+- {{ additional_default_events }}
+
+8.2. **Remedies on Default:**
+
+In the event of default:
+
+(a) The non-defaulting party may:
+   - Enforce specific performance of this Agreement
+   - Claim damages for breach
+   - Resume legal proceedings
+   - {{ other_remedies }}
+
+(b) Interest on delayed payment: {{ interest_on_default }}% per annum
+
+(c) Notice of default: {{ notice_period_for_default }} days written notice before taking action
+
+---
+
+**ARTICLE 9: MISCELLANEOUS PROVISIONS**
+
+9.1. **Entire Agreement:**
+
+This Settlement Agreement constitutes the entire agreement between the Parties and supersedes all prior negotiations, understandings, and agreements.
+
+9.2. **Amendment:**
+
+No amendment or modification of this Agreement shall be valid unless made in writing and signed by both Parties.
+
+9.3. **Severability:**
+
+If any provision of this Agreement is held to be invalid or unenforceable, the remaining provisions shall continue in full force and effect.
+
+9.4. **Waiver:**
+
+No waiver of any provision shall be deemed a continuing waiver or waiver of any other provision.
+
+9.5. **Governing Law:**
+
+This Agreement shall be governed by and construed in accordance with the laws of India.
+
+9.6. **Jurisdiction:**
+
+The Courts at {{ jurisdiction_place }} shall have exclusive jurisdiction over any disputes arising out of or relating to this Agreement.
+
+9.7. **Dispute Resolution:**
+
+{% if arbitration_clause %}
+Any dispute arising out of or relating to this Agreement shall be resolved through arbitration in accordance with the Arbitration and Conciliation Act, 1996.
+
+{{ arbitration_clause }}
+{% else %}
+Any dispute shall be resolved through mutual consultation and negotiation. Failing which, parties may approach the Courts at {{ jurisdiction_place }}.
+{% endif %}
+
+9.8. **Binding Effect:**
+
+This Agreement shall be binding upon and inure to the benefit of the Parties and their respective heirs, legal representatives, successors, and assigns.
+
+9.9. **Execution:**
+
+This Agreement may be executed in counterparts, each of which shall be deemed an original.
+
+9.10. **Notices:**
+
+All notices shall be sent to the addresses mentioned above or to such other addresses as may be notified by the Parties.
+
+---
+
+**IN WITNESS WHEREOF**, the Parties have executed this Settlement Agreement on the date and place first mentioned above.
+
+**FIRST PARTY (PARTY A)**
+
+_______________________
+Signature
+
+Name: {{ party_a_name }}
+Date: {{ agreement_date }}
+
+Witnesses:
+1. ____________________
+   Name:
+   Address:
+
+2. ____________________
+   Name:
+   Address:
+
+---
+
+**SECOND PARTY (PARTY B)**
+
+_______________________
+Signature
+
+Name: {{ party_b_name }}
+Date: {{ agreement_date }}
+
+Witnesses:
+1. ____________________
+   Name:
+   Address:
+
+2. ____________________
+   Name:
+   Address:
+
+---
+
+**ACCEPTED BY LEGAL REPRESENTATIVES:**
+
+**For Party A:**
+
+{{ party_a_advocate_name }}
+Advocate
+Enrollment No: {{ party_a_advocate_enrollment }}
+Contact: {{ party_a_advocate_contact }}
+
+Signature: _________________
+Date: {{ agreement_date }}
+
+**For Party B:**
+
+{{ party_b_advocate_name }}
+Advocate
+Enrollment No: {{ party_b_advocate_enrollment }}
+Contact: {{ party_b_advocate_contact }}
+
+Signature: _________________
+Date: {{ agreement_date }}
+
+---
+
+**NOTARIZATION (If Applicable):**
+
+Notarized by me on {{ notarization_date }}
+
+Notary Public: _________________
+Name: {{ notary_name }}
+Registration No: {{ notary_registration_no }}
+Seal & Signature
+
+---
+
+**ANNEXURES:**
+
+{% if annexures %}
+{{ annexures }}
+{% else %}
+Annexure-A: Payment schedule
+Annexure-B: List of documents to be handed over
+Annexure-C: Property details (if applicable)

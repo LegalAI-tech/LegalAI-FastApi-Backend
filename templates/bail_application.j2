@@ -1,0 +1,382 @@
+IN THE COURT OF {{ court_name }}
+AT {{ court_location }}
+
+CRIMINAL MISC. CASE NO. _________ OF {{ year }}
+
+IN THE MATTER OF:
+
+{{ applicant_name }}
+Son/Daughter of {{ applicant_parentage }}
+Aged {{ applicant_age }} years
+Residing at {{ applicant_address }}
+                                                    ... APPLICANT/ACCUSED
+
+VERSUS
+
+STATE OF {{ state_name }}
+Through: {{ police_station_name }}
+Police Station: {{ police_station_address }}
+                                                    ... RESPONDENT/STATE
+
+{% if fir_details %}
+(FIR No. {{ fir_number }} dated {{ fir_date }} u/s {{ sections_charged }} at Police Station {{ police_station_name }})
+{% endif %}
+
+{% if bail_type == "anticipatory" %}
+APPLICATION FOR ANTICIPATORY BAIL
+UNDER SECTION 438 OF THE CODE OF CRIMINAL PROCEDURE, 1973
+{% elif bail_type == "regular" %}
+APPLICATION FOR REGULAR BAIL
+UNDER SECTION 439 OF THE CODE OF CRIMINAL PROCEDURE, 1973
+{% elif bail_type == "interim" %}
+APPLICATION FOR INTERIM BAIL
+UNDER SECTION 437/439 OF THE CODE OF CRIMINAL PROCEDURE, 1973
+{% else %}
+APPLICATION FOR BAIL
+{% endif %}
+
+TO,
+THE HON'BLE {{ court_designation }}
+
+THE HUMBLE APPLICATION OF THE APPLICANT ABOVE-NAMED
+
+MOST RESPECTFULLY SHOWETH:
+
+**1. BRIEF FACTS:**
+
+1.1. That the Applicant/Accused is a law-abiding citizen of India, aged {{ applicant_age }} years, residing at {{ applicant_address }}.
+
+1.2. That the Applicant is {% if employment_status == "employed" %}employed as {{ occupation }} at {{ employer_name }}{% elif employment_status == "business" %}running a business of {{ business_nature }}{% elif employment_status == "student" %}a student pursuing {{ education_details }}{% else %}{{ employment_details }}{% endif %}.
+
+1.3. That the Applicant has deep roots in society and has permanent residence at the above-mentioned address with family members including {{ family_details }}.
+
+**2. FIR/CASE DETAILS:**
+
+2.1. **FIR Details:**
+   - FIR No: {{ fir_number }}
+   - Date: {{ fir_date }}
+   - Police Station: {{ police_station_name }}
+   - Sections: {{ sections_charged }}
+   - Complainant: {{ complainant_name }}
+
+2.2. **Nature of Allegations:**
+
+{{ nature_of_allegations }}
+
+2.3. **Role Attributed to Applicant:**
+
+{{ role_attributed }}
+
+**3. ARREST DETAILS:**
+
+{% if arrest_status == "arrested" %}
+3.1. That the Applicant was arrested on {{ arrest_date }} at {{ arrest_place }} by {{ arresting_officer }} of {{ police_station_name }}.
+
+3.2. **Current Status:**
+   - Under Judicial Custody since: {{ judicial_custody_date }}
+   - Lodged at: {{ jail_name }}
+   - Days in custody: {{ days_in_custody }} days
+
+3.3. **Remand History:**
+   - Police Custody: {{ police_custody_days }} days ({{ police_custody_dates }})
+   - Judicial Remand: {{ judicial_custody_days }} days (ongoing)
+{% elif arrest_status == "anticipatory" %}
+3.1. That the Applicant has not been arrested yet but apprehends arrest in connection with the aforementioned FIR.
+
+3.2. That the Applicant came to know about the FIR on {{ fir_knowledge_date }} through {{ fir_knowledge_source }}.
+
+3.3. That there is reasonable apprehension of arrest as:
+{{ apprehension_reasons }}
+{% endif %}
+
+**4. GROUNDS FOR BAIL:**
+
+The Applicant craves leave of this Hon'ble Court to grant bail on the following grounds:
+
+**A. FALSE IMPLICATION:**
+
+4.1. That the Applicant has been falsely implicated in this case due to {{ false_implication_reason }}.
+
+4.2. That the Applicant has no connection whatsoever with the alleged offence.
+
+4.3. {{ false_implication_details }}
+
+**B. NO PRIMA FACIE CASE:**
+
+4.4. That no prima facie case is made out against the Applicant from the contents of the FIR and police records.
+
+4.5. That the allegations are vague, general, and do not disclose any specific overt act attributed to the Applicant.
+
+4.6. {{ prima_facie_arguments }}
+
+**C. COMPLIANCE WITH SECTION 41/41A CrPC:**
+
+{% if arrest_status == "arrested" %}
+4.7. That the offence alleged is punishable with imprisonment of {{ punishment_term }} which is less than 7 years.
+
+4.8. That as per Section 41/41A CrPC, arrest was not necessary as the Applicant:
+   - Has permanent address and residence
+   - Is not likely to abscond
+   - Will cooperate with investigation
+   - Has no criminal antecedents
+{% endif %}
+
+**D. BAILABLE OFFENCE:**
+
+{% if offence_type == "bailable" %}
+4.9. That the offence alleged under {{ sections_charged }} is bailable in nature.
+
+4.10. That under Section 436 CrPC, the Applicant has a statutory right to bail in bailable offences.
+
+4.11. That the investigation is complete/almost complete and there is no apprehension of tampering with evidence.
+{% endif %}
+
+**E. NON-BAILABLE BUT BAIL IS MANDATORY:**
+
+{% if offence_type == "non-bailable" %}
+4.12. That though the offence is non-bailable, the following circumstances mandate grant of bail:
+
+(a) **No Previous Conviction:** The Applicant has no previous criminal record or conviction.
+
+(b) **Not a Habitual Offender:** The Applicant is not a habitual or hardened criminal.
+
+(c) **No Flight Risk:** The Applicant has permanent residence, family ties, and stable employment/business. There is no risk of absconding.
+
+(d) **No Tampering Risk:** The investigation is {{ investigation_stage }}. There is no risk of tampering with evidence or influencing witnesses.
+
+(e) **No Threat to Society:** The Applicant does not pose any threat to society or the complainant.
+
+(f) **Medical Grounds:** {% if medical_grounds %}{{ medical_condition_details }}{% else %}Not applicable{% endif %}
+
+(g) **Socio-Economic Background:** {{ socio_economic_background }}
+{% endif %}
+
+**F. PROLONGED CUSTODY:**
+
+{% if arrest_status == "arrested" %}
+4.13. That the Applicant has already undergone custody of {{ days_in_custody }} days, which is substantial period.
+
+4.14. That continued detention is not necessary for the purpose of investigation.
+
+4.15. That "bail is the rule and jail is an exception" as held by the Hon'ble Supreme Court in numerous judgments.
+{% endif %}
+
+**G. INVESTIGATION COMPLETE/NO NEED FOR CUSTODY:**
+
+4.16. That the investigation in the present case is {% if investigation_stage == "complete" %}complete and chargesheet has been filed{% elif investigation_stage == "almost_complete" %}almost complete{% else %}{{ investigation_stage }}{% endif %}.
+
+4.17. That the following facts show investigation is complete:
+{{ investigation_completion_facts }}
+
+4.18. That all recoveries, if any, have been made.
+
+4.19. That the Applicant's custodial interrogation is no longer required.
+
+**H. READY TO COOPERATE:**
+
+4.20. That the Applicant is ready and willing to cooperate with the investigation and trial.
+
+4.21. That the Applicant shall:
+   - Appear before the Court on all dates
+   - Not tamper with evidence
+   - Not influence or threaten witnesses
+   - Not leave the jurisdiction without permission
+   - Abide by all bail conditions
+
+**I. CONSTITUTIONAL RIGHT TO BAIL:**
+
+4.22. That the right to bail is a fundamental right flowing from Article 21 of the Constitution of India.
+
+4.23. That prolonged detention without trial violates the right to personal liberty and speedy trial.
+
+**J. PARITY WITH CO-ACCUSED:**
+
+{% if co_accused_bail %}
+4.24. That the following co-accused have already been granted bail in the same case:
+
+{{ co_accused_details }}
+
+4.25. That the role attributed to the Applicant is similar/lesser than the above co-accused.
+
+4.26. That on the principle of parity, the Applicant is also entitled to bail.
+{% endif %}
+
+**K. WEAK PROSECUTION CASE:**
+
+4.27. That the prosecution case is inherently weak and improbable due to:
+
+{{ weak_prosecution_reasons }}
+
+**L. COMPROMISE/SETTLEMENT:**
+
+{% if settlement_details %}
+4.28. That the matter has been amicably settled between the parties.
+
+4.29. {{ settlement_details }}
+
+4.30. That the complainant has no objection to grant of bail to the Applicant.
+{% endif %}
+
+**M. SUPPORTING DOCUMENTS:**
+
+4.31. That the Applicant has documentary evidence to support innocence:
+
+{{ supporting_documents_list }}
+
+**5. NO CRIMINAL ANTECEDENTS:**
+
+5.1. That the Applicant is a first-time offender with no criminal antecedents.
+
+5.2. That no other FIR or criminal case is pending against the Applicant.
+
+5.3. **Character Certificate:**
+{{ character_certificate_details }}
+
+**6. TRIPLE TEST FOR BAIL:**
+
+6.1. That the Hon'ble Supreme Court in **Prasanta Kumar Sarkar vs. Ashis Chatterjee (2010) 14 SCC 496** laid down the triple test for bail:
+
+(a) **Prima facie case:** Whether there is prima facie or reasonable ground to believe that the accused has committed the offence.
+
+**Applicant's Submission:** {{ prima_facie_submission }}
+
+(b) **Tampering with evidence/influencing witnesses:** Whether there is any apprehension that the accused will tamper with evidence or influence witnesses.
+
+**Applicant's Submission:** {{ tampering_submission }}
+
+(c) **Flight risk:** Whether there is any likelihood of the accused fleeing from justice.
+
+**Applicant's Submission:** {{ flight_risk_submission }}
+
+6.2. That all the three tests are satisfied in favour of the Applicant.
+
+**7. LEGAL PROVISIONS APPLICABLE:**
+
+7.1. **Section {{ bail_section }} of the Code of Criminal Procedure, 1973:**
+
+{% if bail_type == "anticipatory" %}
+**Section 438 - Direction for grant of bail to person apprehending arrest:**
+
+"(1) Where any person has reason to believe that he may be arrested on accusation of having committed a non-bailable offence, he may apply to the High Court or the Court of Session for a direction under this section that in the event of such arrest, he shall be released on bail..."
+{% elif bail_type == "regular" %}
+**Section 439 - Special powers of High Court or Court of Session regarding bail:**
+
+"(1) A High Court or Court of Session may direct that any person accused of an offence and in custody be released on bail..."
+{% else %}
+**Section 437 - When bail may be taken in case of non-bailable offence:**
+
+"(1) When any person accused of, or suspected of, the commission of any non-bailable offence is arrested or detained without warrant by an officer in charge of a police station or appears or is brought before a Court other than the High Court or Court of Session, he may be released on bail..."
+{% endif %}
+
+7.2. **Section 436 CrPC:** Right of person accused of bailable offence to be released on bail (if bailable).
+
+7.3. **Section 437(6) CrPC:** Special provision for women, children under 16, sick or infirm persons.
+
+{% if applicant_category %}
+7.4. **Special Category:** The Applicant falls under special category:
+{{ applicant_category_details }}
+{% endif %}
+
+**8. LANDMARK JUDGMENTS:**
+
+8.1. **Sanjay Chandra vs. CBI (2012) 1 SCC 40:** "The object of bail is neither punitive nor preventative. Deprivation of liberty must be considered a punishment, unless it can be required to ensure that an accused person will stand his trial when called upon."
+
+8.2. **Gudikanti Narasimhulu vs. Public Prosecutor (1978) 1 SCC 240:** "Bail is the rule, jail is an exception."
+
+8.3. **State of Rajasthan vs. Balchand (1977) 4 SCC 308:** "The basic rule may perhaps be tersely put as bail, not jail, except where there are circumstances suggestive of fleeing from justice or thwarting the course of justice."
+
+8.4. **Dataram Singh vs. State of UP (2018) 3 SCC 22:** "Personal liberty is sacrosanct and it is the obligation of the courts to ensure its protection."
+
+8.5. {{ additional_case_law }}
+
+**9. PROPOSED BAIL CONDITIONS:**
+
+9.1. The Applicant is willing to furnish bail bonds in the sum of Rs. {{ bail_amount }}/- (Rupees {{ bail_amount_words }}) with {{ number_of_sureties }} surety/sureties to the satisfaction of this Hon'ble Court.
+
+9.2. **Surety Details:**
+
+Surety 1:
+- Name: {{ surety_1_name }}
+- Relation: {{ surety_1_relation }}
+- Address: {{ surety_1_address }}
+- Occupation: {{ surety_1_occupation }}
+- Property: {{ surety_1_property }}
+
+{% if number_of_sureties >= 2 %}
+Surety 2:
+- Name: {{ surety_2_name }}
+- Relation: {{ surety_2_relation }}
+- Address: {{ surety_2_address }}
+- Occupation: {{ surety_2_occupation }}
+- Property: {{ surety_2_property }}
+{% endif %}
+
+9.3. **Additional Conditions (If imposed by Court):**
+
+The Applicant shall:
+
+(a) Surrender passport (if any)
+(b) Not leave India without Court's permission
+(c) Not leave {{ jurisdiction_area }} without Court's permission
+(d) Mark attendance at {{ police_station_name }} every {{ attendance_frequency }}
+(e) Not tamper with evidence or influence witnesses
+(f) Not commit any offence while on bail
+(g) Cooperate with investigation
+(h) Appear before Court on all dates
+(i) {{ additional_conditions }}
+
+**10. UNDERTAKING:**
+
+10.1. The Applicant undertakes to abide by all conditions imposed by this Hon'ble Court while granting bail.
+
+10.2. The Applicant undertakes not to misuse the liberty granted and shall appear before the Court on all dates fixed.
+
+**11. NO DELAY IN TRIAL:**
+
+11.1. That grant of bail shall not cause any delay in trial.
+
+11.2. That the Applicant shall cooperate for early and speedy trial.
+
+**12. PRAYER:**
+
+In light of the facts and circumstances stated above, it is most respectfully prayed that this Hon'ble Court may be pleased to:
+
+{% if bail_type == "anticipatory" %}
+(a) Grant anticipatory bail to the Applicant under Section 438 CrPC in connection with FIR No. {{ fir_number }} dated {{ fir_date }} registered at {{ police_station_name }} u/s {{ sections_charged }};
+
+(b) Direct that in the event of arrest, the Applicant shall be released on bail on furnishing bail bonds to the satisfaction of the arresting officer/Court;
+{% else %}
+(a) Enlarge the Applicant on bail in connection with FIR No. {{ fir_number }} dated {{ fir_date }} registered at {{ police_station_name }} u/s {{ sections_charged }};
+
+(b) Release the Applicant on furnishing bail bonds in the sum of Rs. {{ bail_amount }}/- with {{ number_of_sureties }} surety/sureties;
+{% endif %}
+
+(c) Impose such conditions as this Hon'ble Court may deem fit;
+
+(d) Pass any other order as this Hon'ble Court may deem fit in the interest of justice.
+
+AND for this act of kindness, the Applicant shall duty bound forever pray.
+
+**13. LIST OF DOCUMENTS:**
+
+1. Copy of FIR
+2. {% if arrest_status == "arrested" %}Copy of Arrest Memo{% else %}Copy of FIR acknowledgment{% endif %}
+3. {% if arrest_status == "arrested" %}Copy of Remand Orders{% endif %}
+4. Copy of passport/identity proof
+5. Copy of residence proof
+6. Character certificate from {{ character_certificate_authority }}
+7. {{ additional_document_1 }}
+8. {{ additional_document_2 }}
+9. Affidavit of proposed sureties
+
+**VERIFICATION:**
+
+I, {{ applicant_name }}, the Applicant above-named, do hereby verify that the contents of paragraphs 1 to 13 of the above application are true to my personal knowledge and belief and that I have not suppressed any material facts.
+
+Verified at {{ verification_place }} on this {{ verification_date }}.
+
+
+APPLICANT
+
+_________________________
+({{ applicant_name }})
