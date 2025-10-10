@@ -184,13 +184,114 @@ def validate_critical_fields(template_name: str, data: t.Dict[str, t.Any]) -> t.
     return True, "", []
 
 
+def generate_placeholder(field_name: str) -> t.Union[str, int, float]:
+    """
+    Generate user-friendly placeholder based on field name.
+    CRITICAL: Returns appropriate types for fields used in comparisons.
+    """
+    field_lower = field_name.lower()
+    
+    # ========================================================================
+    # NUMERIC FIELDS - Return actual numbers for Jinja2 comparisons
+    # ========================================================================
+    numeric_fields_with_defaults = {
+        # Fields used in >= or > comparisons in templates
+        'number_of_sureties': 0,           # Used in: {% if number_of_sureties >= 2 %}
+        'number_of_installments': 0,
+        'approximate_views': 0,
+        'affected_persons_count': 0,
+        'days_in_custody': 0,
+        'police_custody_days': 0,
+        'judicial_custody_days': 0,
+        'grace_period_days': 0,
+        'lease_period_months': 0,
+        'termination_notice_months': 0,
+        'termination_notice_days': 0,
+        
+        # Age fields - default to safe number
+        'age': 30,
+        'applicant_age': 30,
+        'petitioner_age': 30,
+        'client_age': 30,
+        'lender_age': 30,
+        'borrower_age': 30,
+        'landlord_age': 30,
+        'tenant_age': 30,
+        'principal_age': 30,
+        'attorney_age': 30,
+        'party_a_age': 30,
+        'party_b_age': 30,
+        'deponent_age': 30,
+        
+        # Year fields
+        'year': 2025,
+        'petition_year': 2025,
+        'case_year': 2025,
+        
+        # Amount fields - return 0 for safe comparison
+        'amount': 0,
+        'monthly_rent': 0,
+        'security_deposit': 0,
+        'loan_amount': 0,
+        'cheque_amount': 0,
+        'settlement_amount': 0,
+        'compensation_amount': 0,
+        'bail_amount': 0,
+        'contract_amount': 0,
+        'transaction_amount': 0,
+        'interest_rate_percentage': 0,
+        'penal_interest_rate': 0,
+        'interest_rate': 0,
+    }
+    
+    # Check if this is a numeric field that needs a real number
+    if field_lower in numeric_fields_with_defaults:
+        return numeric_fields_with_defaults[field_lower]
+    
+    # Check for _amount or _rate suffixes
+    if field_lower.endswith('_amount') or field_lower.endswith('_rate'):
+        return 0
+    
+    # ========================================================================
+    # STRING PLACEHOLDERS - For display/output only
+    # ========================================================================
+    
+    # Signature lines
+    if 'signature' in field_lower or field_name.endswith('_name'):
+        return "_" * 30
+    
+    # Dates - return placeholder string
+    if 'date' in field_lower:
+        return "[DATE: DD/MM/YYYY]"
+    
+    # Numbers (display only, not used in comparisons)
+    if field_lower.endswith(('_number', '_no', '_count', '_pincode', '_code')):
+        return "[NUMBER: _____]"
+    
+    # Addresses
+    if 'address' in field_lower:
+        return "[ADDRESS TO BE FILLED]"
+    
+    # Long text fields
+    if any(word in field_lower for word in ['description', 'details', 'facts', 'grounds', 
+                                              'allegations', 'reply', 'statement', 'para']):
+        return f"\n[{field_name.replace('_', ' ').upper()} TO BE FILLED]\n"
+    
+    # Default: readable field name in brackets
+    return f"[{field_name.replace('_', ' ').upper()}]"
+
+
+# ============================================================================
+# UPDATED: add_placeholders_for_missing_fields() with type safety
+# ============================================================================
+
 def add_placeholders_for_missing_fields(
     template_name: str, 
     data: t.Dict[str, t.Any]
 ) -> t.Tuple[t.Dict[str, t.Any], t.List[str], int]:
     """
     Add placeholder values for missing optional template variables.
-    This allows documents to be generated even with incomplete data.
+    FIXED: Now returns appropriate types (numbers for comparisons, strings for display).
     
     Returns:
         (enhanced_data, missing_field_names, total_fields)
@@ -217,11 +318,16 @@ def add_placeholders_for_missing_fields(
             if var in auto_fields:
                 continue
                 
+            # Check if field is missing or empty
             if var not in enhanced_data or not str(enhanced_data.get(var, '')).strip():
-                # Generate user-friendly placeholder
+                # Generate appropriate placeholder (may be number or string)
                 placeholder = generate_placeholder(var)
                 enhanced_data[var] = placeholder
                 missing_fields.append(var)
+                
+                # Log for debugging
+                placeholder_type = type(placeholder).__name__
+                logger.debug(f"Field '{var}' filled with {placeholder_type} placeholder: {placeholder}")
         
         total_fields = len(all_variables)
         
@@ -236,44 +342,6 @@ def add_placeholders_for_missing_fields(
     except Exception as e:
         logger.warning(f"⚠️ Could not add placeholders: {e}")
         return data, [], 0
-
-
-def generate_placeholder(field_name: str) -> str:
-    """
-    Generate user-friendly placeholder based on field name.
-    Makes it obvious what needs to be filled.
-    """
-    # Special formatting for different field types
-    field_lower = field_name.lower()
-    
-    # Signature lines
-    if 'signature' in field_lower or field_name.endswith('_name'):
-        return "_" * 30
-    
-    # Dates
-    if 'date' in field_lower:
-        return "[DATE: DD/MM/YYYY]"
-    
-    # Amounts
-    if 'amount' in field_lower or 'rupees' in field_lower:
-        return "[AMOUNT: Rs. _____/-]"
-    
-    # Numbers
-    if 'number' in field_lower or field_name.endswith('_no'):
-        return "[NUMBER: _____]"
-    
-    # Addresses
-    if 'address' in field_lower:
-        return "[ADDRESS TO BE FILLED]"
-    
-    # Long text fields
-    if any(word in field_lower for word in ['description', 'details', 'facts', 'grounds', 
-                                              'allegations', 'reply', 'statement', 'para']):
-        return f"\n[{field_name.replace('_', ' ').upper()} TO BE FILLED]\n"
-    
-    # Default: readable field name in brackets
-    return f"[{field_name.replace('_', ' ').upper()}]"
-
 
 def calculate_completion_percentage(
     total_fields: int, 

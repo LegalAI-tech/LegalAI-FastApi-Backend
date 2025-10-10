@@ -1,0 +1,406 @@
+IN THE {{ court_name }}
+{{ court_bench }}
+
+WRIT PETITION NO. _______ OF {{ petition_year }}
+
+(Under Article {{ article_invoked }} of the Constitution of India)
+
+IN THE MATTER OF:
+
+{{ petition_subject }}
+
+AND
+
+IN THE MATTER OF:
+
+{{ petitioner_name }}
+Son/Daughter/Wife of {{ petitioner_parentage }}
+Aged: {{ petitioner_age }} years
+Occupation: {{ petitioner_occupation }}
+Residing at: {{ petitioner_address }}
+                                                                    ... PETITIONER
+
+VERSUS
+
+1. {{ respondent_1_name }}
+   {{ respondent_1_designation }}
+   {{ respondent_1_address }}
+                                                                    ... RESPONDENT NO. 1
+
+2. {{ respondent_2_name }}
+   {{ respondent_2_designation }}
+   {{ respondent_2_address }}
+                                                                    ... RESPONDENT NO. 2
+
+{% if respondent_3_name %}
+3. {{ respondent_3_name }}
+   {{ respondent_3_designation }}
+   {{ respondent_3_address }}
+                                                                    ... RESPONDENT NO. 3
+{% endif %}
+
+{% if additional_respondents %}
+{{ additional_respondents }}
+{% endif %}
+
+---
+
+WRIT PETITION UNDER ARTICLE {{ article_invoked }} OF THE CONSTITUTION OF INDIA
+
+To,
+The Hon'ble Chief Justice and His Companion Justices of the {{ court_name }}
+
+The humble Petition of the Petitioner above-named
+
+MOST RESPECTFULLY SHOWETH:
+
+**1. BRIEF FACTS:**
+
+1.1. That the Petitioner is a {{ petitioner_description }} and is directly affected by the impugned action/order/statute challenged in this Petition.
+
+1.2. That the brief facts giving rise to this Writ Petition are as follows:
+
+{{ brief_facts }}
+
+1.3. That the Petitioner has approached this Hon'ble Court for enforcement of fundamental rights guaranteed under Part III of the Constitution of India.
+
+**2. IMPUGNED ACTION/ORDER/NOTIFICATION:**
+
+2.1. **Impugned Document Details:**
+   - Nature: {{ impugned_document_type }}
+   - Issuing Authority: {{ issuing_authority }}
+   - Date of Issue: {{ impugned_order_date }}
+   - Reference No: {{ impugned_order_reference }}
+
+2.2. **Contents of Impugned Order:**
+
+{{ impugned_order_contents }}
+
+2.3. **Date of Communication to Petitioner:** {{ communication_date }}
+
+**3. PETITIONER'S LOCUS STANDI:**
+
+3.1. That the Petitioner has sufficient interest and locus standi to file this Writ Petition because:
+
+{{ locus_standi_grounds }}
+
+3.2. That the Petitioner is a {{ petitioner_status }} and is directly affected by the impugned action.
+
+3.3. {% if public_interest %}That this Petition is also being filed in public interest as the impugned action affects {{ affected_public_description }}.{% endif %}
+
+**4. CAUSE OF ACTION:**
+
+4.1. The cause of action arose on the following dates:
+
+(a) {{ cause_of_action_date_1 }} when {{ cause_of_action_event_1 }}
+
+(b) {{ cause_of_action_date_2 }} when {{ cause_of_action_event_2 }}
+
+(c) {{ cause_of_action_date_3 }} when {{ cause_of_action_event_3 }}
+
+{% if additional_cause_of_action %}
+{{ additional_cause_of_action }}
+{% endif %}
+
+(d) And continues till date and will continue until this Hon'ble Court grants appropriate relief.
+
+**5. VIOLATION OF FUNDAMENTAL RIGHTS:**
+
+5.1. That the impugned action/order is in violation of the following Fundamental Rights of the Petitioner:
+
+**A. ARTICLE 14 - RIGHT TO EQUALITY:**
+
+{{ article_14_violation }}
+
+**B. ARTICLE 19 - RIGHT TO FREEDOM:**
+
+{% if article_19_violation %}
+{{ article_19_violation }}
+
+Specific Sub-clauses violated:
+- Article 19(1)(a): {% if freedom_of_speech %}{{ freedom_of_speech_violation }}{% endif %}
+- Article 19(1)(b): {% if freedom_of_assembly %}{{ freedom_of_assembly_violation }}{% endif %}
+- Article 19(1)(c): {% if freedom_of_association %}{{ freedom_of_association_violation }}{% endif %}
+- Article 19(1)(d): {% if freedom_of_movement %}{{ freedom_of_movement_violation }}{% endif %}
+- Article 19(1)(e): {% if freedom_of_residence %}{{ freedom_of_residence_violation }}{% endif %}
+- Article 19(1)(g): {% if freedom_of_profession %}{{ freedom_of_profession_violation }}{% endif %}
+{% endif %}
+
+**C. ARTICLE 21 - RIGHT TO LIFE AND PERSONAL LIBERTY:**
+
+{% if article_21_violation %}
+{{ article_21_violation }}
+
+The impugned action violates the right to:
+- Life with dignity
+- Livelihood
+- Privacy
+- Health
+- Education
+- Clean environment
+- {{ other_article_21_rights }}
+{% endif %}
+
+**D. OTHER FUNDAMENTAL RIGHTS:**
+
+{% if other_fundamental_rights %}
+{{ other_fundamental_rights_violation }}
+{% endif %}
+
+**6. GROUNDS FOR WRIT:**
+
+The Petitioner seeks to challenge the impugned action/order on the following grounds:
+
+**GROUND A: VIOLATION OF NATURAL JUSTICE**
+
+6.1. That the impugned action/order is in gross violation of principles of natural justice:
+
+(a) **Audi Alteram Partem (Right to be Heard):**
+{{ natural_justice_hearing }}
+
+(b) **Nemo Judex In Causa Sua (Rule against Bias):**
+{{ natural_justice_bias }}
+
+(c) **Reasoned Order:**
+{{ reasoned_order_violation }}
+
+**GROUND B: ULTRA VIRES / LACK OF JURISDICTION**
+
+6.2. That the impugned action/order is:
+
+(a) Ultra vires the Constitution of India
+(b) Beyond the jurisdiction of the Respondent authority
+(c) In excess of statutory powers
+(d) {{ ultra_vires_specific_grounds }}
+
+**GROUND C: ARBITRARY AND UNREASONABLE**
+
+6.3. That the impugned action is arbitrary, capricious, and unreasonable:
+
+{{ arbitrariness_grounds }}
+
+6.4. That the action fails the test of reasonableness as laid down in various judgments of this Hon'ble Court.
+
+**GROUND D: MALAFIDE AND COLORABLE EXERCISE OF POWER**
+
+{% if mala_fide_grounds %}
+6.5. That the impugned action is malafide and amounts to colorable exercise of power:
+
+{{ mala_fide_grounds }}
+{% endif %}
+
+**GROUND E: VIOLATION OF STATUTORY PROVISIONS**
+
+6.6. That the impugned action is in violation of the following statutory provisions:
+
+{{ statutory_violations }}
+
+**GROUND F: PROCEDURAL IRREGULARITIES**
+
+6.7. That the following procedural irregularities vitiate the impugned action:
+
+{{ procedural_irregularities }}
+
+**GROUND G: NON-APPLICATION OF MIND**
+
+6.8. That the impugned order suffers from non-application of mind:
+
+{{ non_application_of_mind }}
+
+**GROUND H: PERVERSITY AND ILLEGALITY**
+
+6.9. That the impugned decision is perverse, illegal, and unsustainable in law:
+
+{{ perversity_grounds }}
+
+{% if additional_grounds %}
+**ADDITIONAL GROUNDS:**
+
+{{ additional_grounds }}
+{% endif %}
+
+**7. ALTERNATIVE REMEDIES:**
+
+7.1. {% if alternative_remedy_exhausted %}
+That the Petitioner has exhausted all alternative remedies available:
+
+{{ alternative_remedies_exhausted }}
+{% else %}
+That no effective alternative remedy is available to the Petitioner for the following reasons:
+
+{{ no_alternative_remedy_reasons }}
+{% endif %}
+
+7.2. That even if alternative remedy exists, it is not efficacious and this Hon'ble Court may exercise jurisdiction under Article {{ article_invoked }}.
+
+**8. DELAY AND LACHES:**
+
+8.1. {% if delay_explanation %}
+That there is a delay of {{ delay_period }} in filing this Petition which is explained as under:
+
+{{ delay_explanation }}
+
+The delay is bonafide and does not cause prejudice to the Respondents.
+{% else %}
+That there is no delay in filing this Petition. The Petition is being filed within a reasonable time from the date of cause of action.
+{% endif %}
+
+**9. BALANCE OF CONVENIENCE:**
+
+9.1. That the balance of convenience lies in favor of the Petitioner:
+
+{{ balance_of_convenience }}
+
+9.2. That irreparable loss and injury will be caused to the Petitioner if the impugned action is not stayed/quashed.
+
+**10. LEGAL PRECEDENTS:**
+
+10.1. The Petitioner relies upon the following judgments:
+
+**A. {{ case_citation_1 }}**
+Held: {{ legal_principle_1 }}
+
+**B. {{ case_citation_2 }}**
+Held: {{ legal_principle_2 }}
+
+**C. {{ case_citation_3 }}**
+Held: {{ legal_principle_3 }}
+
+{% if additional_citations %}
+{{ additional_citations }}
+{% endif %}
+
+**11. PUBLIC INTEREST (If Applicable):**
+
+{% if public_interest %}
+11.1. That this Petition also raises issues of public importance affecting:
+
+{{ public_interest_description }}
+
+11.2. That the impugned action affects the rights of {{ affected_persons_count }} persons/citizens.
+
+11.3. That this Hon'ble Court may treat this as a Public Interest Litigation under Article 32/226.
+{% endif %}
+
+**12. NO SUPPRESSION OF MATERIAL FACTS:**
+
+12.1. That the Petitioner has not suppressed any material fact from this Hon'ble Court.
+
+12.2. That full and true facts have been disclosed in this Petition.
+
+**13. INTERIM RELIEF:**
+
+The Petitioner seeks the following interim relief pending final disposal of this Petition:
+
+(a) Stay the operation and implementation of the impugned {{ impugned_document_type }} dated {{ impugned_order_date }};
+
+(b) {% if interim_relief_2 %}{{ interim_relief_2 }}{% endif %}
+
+(c) {% if interim_relief_3 %}{{ interim_relief_3 }}{% endif %}
+
+(d) Pass such other interim orders as this Hon'ble Court deems fit.
+
+**PRAYER:**
+
+In view of the facts and circumstances stated above, and in the interests of justice, it is most humbly prayed that this Hon'ble Court may be pleased to:
+
+(a) Issue a Writ of {% if writ_type == "mandamus" %}**Mandamus**{% elif writ_type == "certiorari" %}**Certiorari**{% elif writ_type == "prohibition" %}**Prohibition**{% elif writ_type == "quo_warranto" %}**Quo Warranto**{% elif writ_type == "habeas_corpus" %}**Habeas Corpus**{% else %}**appropriate nature**{% endif %} or any other appropriate writ, order, or direction;
+
+(b) {% if main_prayer %}{{ main_prayer }}{% else %}Quash and set aside the impugned {{ impugned_document_type }} dated {{ impugned_order_date }} as being illegal, arbitrary, and violative of fundamental rights;{% endif %}
+
+(c) {% if consequential_relief %}{{ consequential_relief }}{% endif %}
+
+(d) Award costs of this Petition to the Petitioner;
+
+(e) Pass such other and further orders as this Hon'ble Court may deem fit and proper in the facts and circumstances of the case and in the interests of justice.
+
+**INTERIM PRAYER:**
+
+Pending the hearing and final disposal of this Writ Petition, it is most humbly prayed that this Hon'ble Court may be pleased to:
+
+(i) Stay the operation and effect of the impugned order dated {{ impugned_order_date }};
+
+(ii) {% if interim_prayer_2 %}{{ interim_prayer_2 }}{% endif %}
+
+(iii) Pass such other interim orders as this Hon'ble Court deems appropriate.
+
+**LIST OF DOCUMENTS:**
+
+The Petitioner relies upon the following documents:
+
+Annexure-P1: Copy of impugned {{ impugned_document_type }} dated {{ impugned_order_date }}
+Annexure-P2: {{ document_2 }}
+Annexure-P3: {{ document_3 }}
+{% if additional_documents %}
+{{ additional_documents }}
+{% endif %}
+
+**LIST OF DATES:**
+
+{{ list_of_dates }}
+
+**AFFIDAVIT:**
+
+I, {{ petitioner_name }}, son/daughter/wife of {{ petitioner_parentage }}, aged {{ petitioner_age }} years, residing at {{ petitioner_address }}, the Petitioner in the above Writ Petition, do hereby solemnly affirm and state on oath as follows:
+
+1. That I am the Petitioner in the above case and am well conversant with the facts and circumstances of the case.
+
+2. That I have read and understood the contents of the above Writ Petition and the same are true to the best of my knowledge and belief.
+
+3. That the contents of paragraphs _____ to _____ are based on legal advice and hence believed to be true.
+
+4. That the contents of paragraphs _____ to _____ are based on records and hence true.
+
+5. That the contents of the remaining paragraphs are based on my personal knowledge and are true.
+
+6. That I have not suppressed any material fact from this Hon'ble Court.
+
+7. That the Annexures filed along with this Petition are true copies of their respective originals.
+
+8. That this Affidavit is sworn in support of the above Writ Petition.
+
+Verified at {{ verification_place }} on {{ verification_date }}.
+
+DEPONENT / PETITIONER
+
+_______________________
+Signature
+
+Name: {{ petitioner_name }}
+
+**FILED THROUGH:**
+
+{{ advocate_name }}
+Advocate for Petitioner
+Enrollment No: {{ advocate_enrollment_no }}
+Chamber Address: {{ advocate_chamber_address }}
+Contact: {{ advocate_contact }}
+Email: {{ advocate_email }}
+
+Place: {{ filing_place }}
+Date: {{ filing_date }}
+
+---
+
+**TYPES OF WRITS:**
+
+1. **Mandamus**: To compel performance of public duty
+2. **Certiorari**: To quash order of inferior tribunal/authority
+3. **Prohibition**: To prevent inferior tribunal from exceeding jurisdiction
+4. **Quo Warranto**: To inquire into legality of claim to public office
+5. **Habeas Corpus**: To produce person detained illegally
+
+**ARTICLES INVOKED:**
+
+- **Article 32**: Supreme Court (Fundamental Rights enforcement)
+- **Article 226**: High Court (Broader jurisdiction)
+- **Article 227**: Superintendence over subordinate courts
+
+**KEY PRINCIPLES:**
+
+- Locus standi required
+- Alternative remedy generally exhausts first
+- No suppression of facts
+- Balance of convenience
+- Public interest consideration
+- Principles of natural justice
