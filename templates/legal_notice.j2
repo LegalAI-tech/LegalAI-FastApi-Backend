@@ -1,79 +1,48 @@
-[ADVOCATE'S LETTERHEAD]
-
-
+LEGAL NOTICE
 
 Date: {{ date }}
-
-Ref. No.: {{ reference_number }}
-
-
+Reference No: {{ reference_number }}
 
 To,
-
 {{ recipient_name }}
+{{ recipient_address_line1 }}
+{% if recipient_address_line2 %}{{ recipient_address_line2 }}{% endif %}
+{{ recipient_city }}, {{ recipient_state }} - {{ recipient_pincode }}
 
-{{ recipient_address.line1 }}
-
-{{ recipient_address.city }}, {{ recipient_address.state }} - {{ recipient_address.pincode }}
-
-
-
-**Subject: LEGAL NOTICE FOR {{ subject_matter | upper }}**
-
-
+Subject: Legal Notice regarding {{ subject_matter }}
 
 Sir/Madam,
 
+Under instructions from and on behalf of my client {{ client_name }}, son/daughter of {{ client_parentage }}, residing at {{ client_address }}, I hereby serve you with this Legal Notice for the following reasons:
 
+**1. FACTUAL BACKGROUND:**
 
-Under the instructions from and on behalf of my client, **{{ client_name }}**, son/daughter of {{ client_parentage }}, residing at {{ client_address }}, I do hereby serve upon you the following Legal Notice:
+{{ case_facts }}
 
+**2. DEMANDS:**
 
+In view of the above facts, my client demands that you:
 
-1. That my client is a law-abiding citizen of India and is engaged in the business of [Client's Business/Profession].
+{{ demands }}
 
+**3. NOTICE PERIOD:**
 
+You are hereby given a period of {{ resolution_period_days }} days from the receipt of this notice to comply with the above demands, failing which my client shall be constrained to initiate appropriate legal proceedings against you, including but not limited to civil and/or criminal proceedings, without any further notice.
 
-2. That you, the noticee, approached my client for [State the transaction or relationship, e.g., 'the purchase of goods', 'a loan agreement', etc.].
+All costs, charges, and expenses incurred in this regard shall be borne by you.
 
+This notice is issued without prejudice to the rights, remedies, and contentions of my client, all of which are expressly reserved.
 
-
-3. That the following events transpired:
-
-    {{ case_facts }}
-
-
-
-4. That despite repeated requests and reminders, you have failed to fulfill your obligations. My client states that your actions constitute a breach of the agreement between the parties.
-
-
-
-5. I, therefore, through this Legal Notice, call upon you to comply with the following demands within a period of {{ resolution_period_days }} days from the receipt of this notice:
-
-    {% for demand in demands %}
-
-    - {{ demand }}
-
-    {% endfor %}
-
-
-
-6. That should you fail to comply with the aforesaid demands within the stipulated time, my client shall be constrained to initiate appropriate civil and/or criminal proceedings against you in a court of competent jurisdiction at your risk, cost, and consequence.
-
-
-
-A copy of this notice is retained in my office for record and further action.
-
-
+Please treat this matter with utmost urgency.
 
 Yours faithfully,
 
-
-
-
-
-_________________________
-
-({{ advocate_name }})
-
+{{ advocate_name }}
 Advocate
+Enrollment No: {{ advocate_enrollment_no }}
+Chamber Address: {{ advocate_chamber_address }}
+Contact: {{ advocate_contact }}
+Email: {{ advocate_email }}
+
+Place: {{ notice_place }}
+Date: {{ date }}
