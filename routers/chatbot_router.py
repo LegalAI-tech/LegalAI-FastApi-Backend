@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import List, Optional
 
 from services.chatbot_service import get_chatbot_response
 from services.rag_service import rag_service
@@ -11,6 +11,7 @@ router = APIRouter()
 # Pydantic Models for GENERAL Chat
 class ChatRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=2000, description="The user's question for the general chatbot.")
+    history: Optional[List[dict]] = Field(default=None, description="Conversation history for context continuity.")
 
 class ChatResponse(BaseModel):
     response: str = Field(..., description="The chatbot's generated response.")
@@ -51,7 +52,7 @@ async def handle_general_chat(request: ChatRequest):
     
     logger.info(f"Received general chat request: '{request.prompt[:50]}...'")
     try:
-        chatbot_reply = await get_chatbot_response(request.prompt)
+        chatbot_reply = await get_chatbot_response(request.prompt, request.history)
         
         if "Error:" in chatbot_reply:
             raise HTTPException(
@@ -62,7 +63,7 @@ async def handle_general_chat(request: ChatRequest):
         return ChatResponse(response=chatbot_reply)
         
     except HTTPException:
-        raise  # Re-raise HTTP exceptions as-is
+        raise  
     except Exception as e:
         logger.error(f"Unexpected error in general chat endpoint: {e}")
         raise HTTPException(
@@ -83,7 +84,6 @@ async def handle_rag_chat(request: RagChatRequest):
     
     logger.info(f"Received RAG chat request for doc '{request.document_id}': '{request.prompt[:50]}...'")
     
-    # Check if RAG service is initialized
     if not rag_service.initialized:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -96,7 +96,6 @@ async def handle_rag_chat(request: RagChatRequest):
             document_id=request.document_id
         )
         
-        # Handle different status types
         result_status = result.get("status", "unknown")
         answer = result.get("answer", "")
         
@@ -130,7 +129,7 @@ async def handle_rag_chat(request: RagChatRequest):
         )
 
     except HTTPException:
-        raise  # Re-raise HTTP exceptions as-is
+        raise  
     except Exception as e:
         logger.error(f"Unexpected error in RAG chat endpoint: {e}")
         raise HTTPException(
