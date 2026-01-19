@@ -1,4 +1,5 @@
 import os
+import asyncio
 from typing import Optional, List
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
@@ -122,13 +123,23 @@ async def get_chatbot_response(
         for msg in recent:
             recent_block += f"{msg['role']}: {msg['content']}\n"
 
+        summary_for_chat = previous_summary or ""
+
         new_summary = await regenerate_summary(history)
 
-        response_text = await chat_chain.ainvoke({
-            "summary": new_summary or (previous_summary or ""),
-            "recent_block": recent_block,
-            "user_input": prompt
-        })
+        chat_task = asyncio.create_task(
+            chat_chain.ainvoke({
+                "summary": summary_for_chat,
+                "recent_block": recent_block,
+                "user_input": prompt
+            })
+        )
+
+        summary_task = asyncio.create_task(
+            regenerate_summary(history + [{"role": "user", "content": prompt}])
+        )
+
+        response_text, new_summary = await asyncio.gather(chat_task, summary_task)
 
         return response_text, new_summary
 
