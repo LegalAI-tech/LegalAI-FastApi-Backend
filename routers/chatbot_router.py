@@ -12,9 +12,11 @@ router = APIRouter()
 class ChatRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=2000, description="The user's question for the general chatbot.")
     history: Optional[List[dict]] = Field(default=None, description="Conversation history for context continuity.")
+    summary: Optional[str] = Field(default=None, description="Summary of previous interactions.")
 
 class ChatResponse(BaseModel):
     response: str = Field(..., description="The chatbot's generated response.")
+    updated_summary: Optional[str] = Field(None, description="Updated summary after the interaction.")
 
 # Enhanced Pydantic Models for RAG Chat
 class RagChatRequest(BaseModel):
@@ -52,7 +54,7 @@ async def handle_general_chat(request: ChatRequest):
     
     logger.info(f"Received general chat request: '{request.prompt[:50]}...'")
     try:
-        chatbot_reply = await get_chatbot_response(request.prompt, request.history)
+        chatbot_reply, update_summary = await get_chatbot_response(request.prompt, request.history, request.summary)
         
         if "Error:" in chatbot_reply:
             raise HTTPException(
@@ -60,7 +62,7 @@ async def handle_general_chat(request: ChatRequest):
                 detail=chatbot_reply
             )
             
-        return ChatResponse(response=chatbot_reply)
+        return ChatResponse(response=chatbot_reply, updated_summary=update_summary)
         
     except HTTPException:
         raise  
