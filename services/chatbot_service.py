@@ -57,9 +57,19 @@ RULES:
 - Provide citations where applicable.
 - Never hallucinate legal provisions.
 - Maintain continuity using conversation summary + recent messages.
-    """),
-    ("system", "Conversation Summary:\n{summary}"),
-    ("system", "Recent Messages:\n{recent_block}"),
+
+--- MEMORY START ---
+
+Conversation Summary:
+{summary}
+
+Recent Messages:
+{recent_block}
+
+--- MEMORY END ---
+
+Respond to the user query below."""
+    ),
     ("human", "{user_input}")
 ])
 
