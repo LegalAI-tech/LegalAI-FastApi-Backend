@@ -4,9 +4,9 @@ uvicorn[standard]==0.29.0
 
 # --- RAG & AI Frameworks (Pinned for Stability) ---
 # Pinning versions prevents unexpected build failures when libraries update.
-langchain==1.2.9
-langchain-core==1.2.9
-langgraph==1.1.0
+langchain==1.2.6
+langchain-core==1.2.6
+langgraph==1.0.7
 langchain-google-genai==4.1.3
 
 # LlamaIndex and its components are pinned to a known stable version.
