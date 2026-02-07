@@ -8,7 +8,6 @@ ENV NLTK_DATA=/tmp/nltk_data
 ENV ARGOS_HOME=/tmp/argos_translate
 ENV HOME=/tmp
 
-# FIX: Set HuggingFace cache directories
 ENV HF_HOME=/tmp/hf_cache
 ENV HUGGINGFACE_HUB_CACHE=/tmp/hf_cache
 ENV TRANSFORMERS_CACHE=/tmp/hf_cache
@@ -26,4 +25,4 @@ COPY . .
 
 EXPOSE 8080
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--loop", "asyncio"]
+CMD ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
