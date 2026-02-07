@@ -15,7 +15,7 @@ ENV TRANSFORMERS_CACHE=/tmp/hf_cache
 COPY requirements.txt .
 
 RUN apt-get update && apt-get install -y patchelf && \
-    pip install --no-cache-dir --upgrade pip -r requirements.txt && \
+    pip install --no-cache-dir --upgrade pip uvicorn[standard] -r requirements.txt && \
     python -m nltk.downloader -d /tmp/nltk_data punkt stopwords && \
     find / -name "libctranslate2-*.so*" -exec patchelf --clear-execstack {} \; || true && \
     mkdir -p /tmp/hf_cache && \
