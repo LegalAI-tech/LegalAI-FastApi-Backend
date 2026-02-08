@@ -77,7 +77,7 @@ class RAGService:
             logger.info("DEBUG: LLMs initialized successfully")
             
             logger.info("DEBUG: Initializing embedding model...")
-            self.embed_model = GeminiEmbedding(model_name="models/embedding-001")
+            self.embed_model = GeminiEmbedding(model_name="models/gemini-embedding-001")
             logger.info("DEBUG: Embedding model initialized successfully")
             
             # Setup ChromaDB in /tmp (ephemeral)
