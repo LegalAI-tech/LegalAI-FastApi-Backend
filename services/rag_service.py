@@ -35,7 +35,8 @@ class RAGService:
         self.background_task: Optional[asyncio.Task] = None
         
         # Conservative limits for balanced performance
-        self.MAX_CHUNKS_PER_QUERY = 12
+        self.MAX_CHUNKS_PER_QUERY = 16
+        self.MAX_CHUNKS_SMALL_DOC = 8
         self.CHUNK_SIZE = 800
         self.CHUNK_OVERLAP = 150
         
