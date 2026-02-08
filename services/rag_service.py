@@ -729,7 +729,7 @@ class RAGService:
         try:
             start_time = time.time()
 
-            chunk_count = self._get_document_chunk_count(document_id)
+            chunk_count = self.get_document_chunk_count(document_id)
 
             logger.info(
                 f"RAGService.answer_query | doc={document_id} | "
@@ -1108,7 +1108,7 @@ class RAGService:
         try:
             start_time = time.time()
 
-            chunk_count = self._get_document_chunk_count(document_id)
+            chunk_count = self.get_document_chunk_count(document_id)
             logger.info(
                 f"RAGService.get_suggestions | doc={document_id} | "
                 f"chunks={chunk_count} | mode={analysis_mode}"
