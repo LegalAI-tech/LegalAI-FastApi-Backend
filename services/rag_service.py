@@ -145,7 +145,7 @@ class RAGService:
     #     query_lower = query.lower()
     #     return any(re.search(pattern, query_lower) for pattern in meta_patterns)
 
-    def _get_document_chunk_count(self, document_id: str) -> int:
+    def get_document_chunk_count(self, document_id: str) -> int:
         """Get total number of chunks for a document using direct ChromaDB API."""
         try:
             # Use ChromaDB's native get method with where filter

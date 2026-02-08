@@ -1,3 +1,4 @@
+import re
 from typing import TypedDict, Optional, Literal
 import time
 
@@ -45,6 +46,29 @@ class RagAgent:
     def __init__(self):
         self.graph = self._build_graph()
 
+    # ----------------------------------------
+    # Decision helpers
+    # ----------------------------------------
+
+    def _is_meta_query(self, query: str) -> bool:
+        """Detect if query is asking for document overview/summary."""
+        meta_patterns = [
+            r"what.*this.*document.*about",
+            r"what.*document.*contain",
+            r"what.*information.*document",
+            r"summarize.*document",
+            r"summarization.*document",
+            r"summarise.*document",
+            r"summary.*document",
+            r"overview.*document",
+            r"what.*this.*about",
+            r"describe.*document",
+            r"explain.*document",
+            r"tell.*about.*document"
+        ]
+        query_lower = query.lower()
+        return any(re.search(pattern, query_lower) for pattern in meta_patterns)
+
     # --------------------------------------------------------
     # Graph Construction
     # --------------------------------------------------------
@@ -62,7 +86,15 @@ class RagAgent:
 
         graph.set_entry_point("check_ready")
 
-        graph.add_edge("check_ready", "detect_meta")
+        graph.add_conditional_edges(
+            "check_ready",
+            lambda s: s["status"],
+            {
+                "error": END,
+                "success": "detect_meta",
+            },
+        )
+
         graph.add_edge("detect_meta", "fetch_chunks")
         graph.add_edge("fetch_chunks", "handle_empty")
 
@@ -98,11 +130,11 @@ class RagAgent:
     async def _detect_meta_query(self, state: RagState):
         return {
             **state,
-            "is_meta_query": rag_service._is_meta_query(state["query"]),
+            "is_meta_query": self._is_meta_query(state["query"]),
         }
 
     async def _fetch_chunk_count(self, state: RagState):
-        chunk_count = rag_service._get_document_chunk_count(state["document_id"])
+        chunk_count = rag_service.get_document_chunk_count(state["document_id"])
         return {**state, "chunk_count": chunk_count}
 
     async def _handle_empty_document(self, state: RagState):
