@@ -87,7 +87,7 @@ class DocumentAnalysisAgent:
         return {**state, "status": "success"}
 
     async def _fetch_chunk_count(self, state: AnalysisState):
-        chunk_count = rag_service._get_document_chunk_count(
+        chunk_count = rag_service.get_document_chunk_count(
             state["document_id"]
         )
         return {**state, "chunk_count": chunk_count}

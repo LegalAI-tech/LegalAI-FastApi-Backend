@@ -499,7 +499,7 @@ class RAGService:
             )
 
             # Post-ingestion verification (preserved)
-            chunk_count = self._get_document_chunk_count(document_id)
+            chunk_count = self.get_document_chunk_count(document_id)
             total_chars = sum(
                 len(doc.get_content()) for doc in documents
             )
@@ -685,7 +685,7 @@ class RAGService:
             embeddings=embeddings
         )
 
-        final_count = self._get_document_chunk_count(document_id)
+        final_count = self.get_document_chunk_count(document_id)
         logger.info(
             f"Ingestion completed for '{filename}': "
             f"{final_count} chunks (ID: {document_id})"
