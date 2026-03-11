@@ -1,0 +1,32 @@
+execute()
+   │
+   ├─ validate input
+   │
+   ├─ failure protection
+   │    ├─ _create_failure_key
+   │    └─ _should_skip_translation
+   │
+   ▼
+_route_translation_strategy
+   │
+   ├── small → _attempt_translation_with_retry
+   │             │
+   │             ├─ clean text
+   │             ├─ _call_service → translate_text
+   │             ├─ garbage check
+   │             ├─ quality check
+   │             └─ Gemini fallback
+   │
+   ├── medium → _translate_medium_text_with_retry
+   │             └─ per chunk → retry pipeline
+   │
+   └── large → _condense_for_translation
+                 → retry pipeline
+   │
+   ▼
+result
+   │
+   ├── success → _success()
+   │
+   └── failure → _record_translation_failure()
+                 → _error()

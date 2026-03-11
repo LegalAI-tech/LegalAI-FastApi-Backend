@@ -28,9 +28,9 @@ class LanguageInfo(BaseModel):
 class AgentChatResponse(BaseModel):
     response: str = Field(..., description="Agent's response")
     session_id: str = Field(..., description="Session ID")
-    tools_used: List[str] = Field(..., description="List of tools used in processing")
-    intermediate_steps: List[Any] = Field(..., description="Intermediate processing steps")
-    raw_results: List[Any] = Field(..., description="Raw tool results")
+    agents_used: Optional[List[str]] = Field(..., description="List of agents used in processing")
+    execution_trace: Optional[List[Any]] = Field(..., description="Execution trace of the agent's reasoning steps")
+    agents_outputs: Optional[Dict[str, Any]] = Field(..., description="Raw agent results")
     language_info: Optional[Dict[str, Any]] = Field(None, description="Language detection and processing info")
 
 class UploadAndChatResponse(BaseModel):
@@ -38,9 +38,9 @@ class UploadAndChatResponse(BaseModel):
     storage_url: str = Field(..., description="Document storage URL")
     agent_response: Any = Field(..., description="Agent's analysis response")
     session_id: str = Field(..., description="Session ID")
-    tools_used: List[str] = Field(..., description="List of tools used")
-    intermediate_steps: List[Any] = Field(..., description="Intermediate processing steps")
-    raw_results: List[Any] = Field(..., description="Raw tool results")
+    agents_used: Optional[List[str]] = Field(..., description="List of agents used")
+    execution_trace: Optional[List[Any]] = Field(..., description="Execution trace of the agent's reasoning steps")
+    agents_outputs: Optional[Dict[str, Any]] = Field(..., description="Raw agent results")
     language_info: Optional[Dict[str, Any]] = Field(None, description="Language processing information")
     # NEW: Add deduplication info
     deduplication_info: Optional[Dict[str, Any]] = Field(None, description="Document deduplication information")
