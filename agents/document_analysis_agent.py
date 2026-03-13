@@ -64,6 +64,7 @@ class DocumentAnalysisAgent:
             lambda s: s["status"],
             {
                 "no_content": END,
+                "error": END,
                 "success": "select_tier",
             },
         )
@@ -146,11 +147,18 @@ class DocumentAnalysisAgent:
             "status": "success",
         }
 
-    # --------------------------------------------------------
-    # Public API
-    # --------------------------------------------------------
+    
+    # Public API   
+    async def run(self, context: dict) -> dict:
 
-    async def run(self, document_id: str) -> dict:
+        document_id = context.get("document_id")
+
+        if not isinstance(document_id, str) or not document_id.strip():
+            return {
+                "status": "error",
+                "analysis": None,
+            }
+
         state: AnalysisState = {
             "document_id": document_id,
             "chunk_count": 0,
@@ -161,4 +169,11 @@ class DocumentAnalysisAgent:
             "analysis_time": 0.0,
         }
 
-        return await self.graph.ainvoke(state)
+        try:
+            return await self.graph.ainvoke(state)
+        except Exception:
+            logger.error("DocumentAnalysisAgent failed", exc_info=True)
+            return {
+                "status": "error",
+                "analysis": None,
+            }

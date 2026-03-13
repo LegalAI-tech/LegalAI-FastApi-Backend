@@ -1,7 +1,7 @@
 from typing import Dict, Any, List, Optional
 
 from services.chatbot_service import get_chatbot_response
-
+from utils.logger import logger
 
 class GeneralChatAgent:
     """
@@ -14,19 +14,39 @@ class GeneralChatAgent:
 
     async def run(self, context: Dict[str, Any]) -> Dict[str, Any]:
 
-        query: str = context["query"]
-        history: Optional[List[dict]] = context.get("history", [])
-        previous_summary: Optional[str] = context.get("previous_summary", "")
+        query = context.get("query")
+        history: List[dict] = context.get("history") or []
+        previous_summary: str = context.get("previous_summary") or ""
 
-        response_text, updated_summary = await get_chatbot_response(
-            prompt=query,
-            history=history,
-            previous_summary=previous_summary
-        )
+        if not query:
+            return {
+                "agent": self.name,
+                "type": "chat",
+                "status": "error",
+                "error": "Missing query in context",
+            }
 
-        return {
-            "agent": self.name,
-            "type": "chat",
-            "response": response_text,
-            "updated_summary": updated_summary
-        }
+        try:
+            response_text, updated_summary = await get_chatbot_response(
+                prompt=query,
+                history=history,
+                previous_summary=previous_summary,
+            )
+
+            return {
+                "agent": self.name,
+                "type": "chat",
+                "status": "success",
+                "response": response_text,
+                "updated_summary": updated_summary,
+            }
+
+        except Exception:
+            logger.error("GeneralChatAgent failed", exc_info=True)
+
+            return {
+                "agent": self.name,
+                "type": "chat",
+                "status": "error",
+                "error": "Chat generation failed",
+            }

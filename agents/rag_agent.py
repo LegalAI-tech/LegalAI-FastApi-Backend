@@ -92,6 +92,8 @@ class RagAgent:
             {
                 "error": END,
                 "success": "detect_meta",
+                "retrieval_failed": END,
+                "success": "select_strategy",
             },
         )
 
@@ -194,6 +196,22 @@ class RagAgent:
 
         return {**state, "llm_prompt": prompt}
 
+
+    async def _execute_retrieval(self, state: RagState):
+
+        retrieval_result = await rag_service.retrieve_context(
+            document_id=state["document_id"],
+            query=state["query"],
+            retrieval_mode=state["retrieval_mode"],
+            similarity_top_k=state["similarity_top_k"]
+        )
+    
+        return {
+            **state,
+            "retrieved_context": retrieval_result["context"],
+            "sources": retrieval_result["sources"]
+        }
+
     async def _execute_query(self, state: RagState):
         start = time.time()
 
@@ -217,7 +235,17 @@ class RagAgent:
     # Public API
     # --------------------------------------------------------
 
-    async def run(self, query: str, document_id: str) -> dict:
+    async def run(self, context: dict) -> dict:
+
+        query = context.get("query")
+        document_id = context.get("document_id")
+
+        if not query or not document_id:
+            return {
+                "status": "error",
+                "answer": None,
+            }
+
         state: RagState = {
             "query": query,
             "document_id": document_id,
@@ -232,4 +260,13 @@ class RagAgent:
             "query_time": 0.0,
         }
 
-        return await self.graph.ainvoke(state)
+        try:
+            return await self.graph.ainvoke(state)
+
+        except Exception:
+            logger.error("RagAgent failed", exc_info=True)
+
+            return {
+                "status": "error",
+                "answer": None,
+            }

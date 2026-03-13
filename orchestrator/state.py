@@ -7,6 +7,7 @@ class GraphState(TypedDict, total=False):
     query: str
     session_id: Optional[str]
     document_id: Optional[str]
+    conversation_id: Optional[str]
 
     input_language: Optional[str]
     output_language: Optional[str]
@@ -47,11 +48,9 @@ class GraphState(TypedDict, total=False):
     # Final Response
     final_response: Optional[str]
 
-    agents_used: List[str]
-
-    execution_trace: List[Dict[str, Any]]
-
-    agent_outputs: Dict[str, Any]
+    agents_used: Optional[List[str]]
+    execution_trace: Optional[List[Dict[str, Any]]]
+    agent_outputs: Optional[Dict[str, Any]]
 
     
     # Status Tracking

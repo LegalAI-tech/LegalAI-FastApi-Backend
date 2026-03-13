@@ -1,3 +1,4 @@
+from multiprocessing import context
 from typing import Dict, Any, Optional
 
 from services.language_detection_service import (
@@ -42,7 +43,7 @@ class LanguageDetectionAgent:
 
         text: Optional[str] = params.get("text")
 
-        if not text:
+        if not isinstance(text, str) or not text.strip():
             return self._error("Text is required for language detection")
 
         try:
@@ -54,7 +55,7 @@ class LanguageDetectionAgent:
 
             return self._success(detection_result)
 
-        except Exception as e:
+        except Exception:
             logger.error(
                 "Language detection agent failure",
                 exc_info=True
@@ -63,7 +64,7 @@ class LanguageDetectionAgent:
             return self._error(
                 "Language detection failed"
             )
+        
+    async def run(self, context: Dict[str, Any]) -> Dict[str, Any]:
+        return await self.execute(context)  
 
-
-# Global instance
-language_detection_agent = LanguageDetectionAgent()

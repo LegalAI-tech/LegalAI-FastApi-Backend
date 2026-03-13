@@ -1,11 +1,12 @@
 import asyncio
-from email.mime import text
 import hashlib
+from multiprocessing import context
 import re
 from typing import Dict, Any
 
 from services.translate_service import translate_text
 from utils.logger import logger
+from langchain.schema import HumanMessage
 
 
 class TranslationAgent:
@@ -19,6 +20,10 @@ class TranslationAgent:
     # PUBLIC ENTRYPOINT
     # =========================
 
+    async def run(self, context: Dict[str, Any]) -> Dict[str, Any]:
+        return await self.execute(context)
+    
+    
     async def execute(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """
         Translation agent execution entrypoint.
@@ -113,7 +118,7 @@ class TranslationAgent:
 
     async def _call_service(self, text, src, tgt):
 
-        return await asyncio.get_event_loop().run_in_executor(
+        return await asyncio.get_running_loop().run_in_executor(
             None,
             translate_text,
             text,
@@ -368,7 +373,7 @@ class TranslationAgent:
                     logger.info(f"Translation attempt {attempt + 1}: Using aggressive cleaning")
                     
                 # Perform Argos translation
-                result = await asyncio.get_running_loop().run_in_executor(
+                result = await self._call_service(
                     None, translate_text, clean_text, src, tgt
                 )
                 

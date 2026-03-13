@@ -1,11 +1,12 @@
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from agents.language_detection_agent import language_detection_agent
+from agents.language_detection_agent import LanguageDetectionAgent
 from utils.logger import logger
 
 
 router = APIRouter(prefix="/language", tags=["Language"])
+language_detection_agent = LanguageDetectionAgent()
 
 
 class LanguageDetectionRequest(BaseModel):

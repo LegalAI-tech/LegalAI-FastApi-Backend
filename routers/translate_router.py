@@ -1,13 +1,13 @@
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from agents.translation_agent import translation_agent
+from agents.translation_agent import TranslationAgent
 from services.translate_service import _INSTALLED_LANGUAGES  
 from utils.logger import logger
 from utils.config import settings
 
 router = APIRouter()
-
+translation_agent = TranslationAgent()
 
 class TranslateRequest(BaseModel):
     text: str = Field(
