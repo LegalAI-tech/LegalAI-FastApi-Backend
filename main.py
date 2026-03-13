@@ -6,18 +6,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
 # Import routers
-from routers.agent_router import router as agent_router
+# from routers.agent_router import router as agent_router
 from routers.chatbot_router import router as chatbot_router
 from routers.translate_router import router as translate_router
 from routers.docgen_router import router as docgen_router
-from routers.legal_router import router as legal_router
 from routers.rag_tester_router import router as rag_test_router
 
 
 # Import services
 from services.translate_service import startup_install_languages, _INSTALLED_LANGUAGES
 from services.rag_service import rag_service
-from services.enhanced_agent_service import enhanced_agent_service
 from services.language_detection_service import language_detection_service # NEW: Import language detection service
 
 # Import utilities
@@ -45,24 +43,9 @@ async def lifespan(app: FastAPI):
         logger.info("Initializing RAG service...")
         await rag_service.initialize()
         logger.info("RAG service initialized successfully.")
-
-        # Initialize enhanced agent service (includes deduplication)
-        logger.info("Initializing enhanced agent service with deduplication...")
-        await enhanced_agent_service.initialize()
-        logger.info("Enhanced agent service initialized successfully.")
-
-        # Log initial deduplication service statistics
-        try:
-            dedup_stats = enhanced_agent_service.get_deduplication_stats()
-            logger.info(f"Document deduplication service active: {dedup_stats['total_documents']} documents, {dedup_stats['unique_hashes']} unique hashes.")
-        except Exception as e:
-            logger.warning(f"Could not retrieve deduplication stats during startup: {e}")
-
-        logger.info("🚀 All services initialized successfully. Application is ready!")
+        logger.info("All services initialized. Application is ready to accept requests.")
     except Exception as e:
-        logger.error(f"CRITICAL: Service initialization failed: {e}", exc_info=True)
-        logger.warning("Some services may not be fully available. Application starting in a degraded state.")
-    
+        logger.error(f"Error during application startup: {e}", exc_info=True)
     yield
     
     logger.info("Application shutting down gracefully...")
@@ -123,14 +106,13 @@ app.add_middleware(
 # --- API Routers ---
 
 # The primary, enhanced agent router
-app.include_router(agent_router, tags=["🤖 Nyay Mitra AI Agent"])
+# app.include_router(agent_router, tags=["🤖 Nyay Mitra AI Agent"])
 
 # Legacy v1 service-specific routers
 api_prefix = "/api/v1"
 app.include_router(chatbot_router, prefix=api_prefix, tags=["💬 Legacy Chatbot"])
 app.include_router(translate_router, prefix=api_prefix, tags=["🌐 Translation Service"])
 app.include_router(docgen_router, prefix=api_prefix, tags=["📄 Document Generation"])
-app.include_router(legal_router, prefix=api_prefix, tags=["⚖️ Document Processing"])
 app.include_router(rag_test_router, prefix=api_prefix, tags=["🔍 RAG Pipeline Testing"])
 
 
@@ -141,7 +123,7 @@ async def read_root():
     """Provides a comprehensive overview of the API status and available services."""
     logger.info("Root endpoint accessed - providing system overview.")
     try:
-        agent_caps = enhanced_agent_service.get_capabilities()
+        # agent_caps = enhanced_agent_service.get_capabilities()
         services_status = {
             "rag_service": {
                 "initialized": rag_service.initialized,
@@ -155,11 +137,11 @@ async def read_root():
                 "initialized": language_detection_service.initialized,
                 "supported_languages_count": len(language_detection_service.get_supported_languages()),
             },
-            "agent_service": {
-                "initialized": enhanced_agent_service.initialized,
-                "tools_available": len(agent_caps.get("tools", [])),
-                "deduplication_enabled": agent_caps.get("deduplication_enabled", False),
-            },
+            # "agent_service": {
+            #     "initialized": enhanced_agent_service.initialized,
+            #     "tools_available": len(agent_caps.get("tools", [])),
+            #     "deduplication_enabled": agent_caps.get("deduplication_enabled", False),
+            # },
         }
         all_healthy = all(
             svc["initialized"] for svc in services_status.values()
@@ -170,7 +152,7 @@ async def read_root():
             "version": app.version,
             "timestamp": datetime.datetime.utcnow().isoformat(),
             "services": services_status,
-            "agent_capabilities": agent_caps,
+            # "agent_capabilities": agent_caps,
             "quick_start": {
                 "primary_endpoint": "/api/v1/agent/chat",
                 "upload_and_analyze": "/api/v1/agent/upload-and-chat",
@@ -193,7 +175,7 @@ async def health_check():
             "rag_service": rag_service.initialized,
             "translation_service": len(_INSTALLED_LANGUAGES) > 0,
             "language_detection_service": language_detection_service.initialized,
-            "agent_service": enhanced_agent_service.initialized,
+            # "agent_service": enhanced_agent_service.initialized,
         }
         
         is_healthy = all(services_health.values())
@@ -214,10 +196,10 @@ async def health_check():
                     "status": "healthy" if language_detection_service.initialized else "unhealthy",
                     "details": f"{len(language_detection_service.get_supported_languages())} languages supported."
                 },
-                "agent_service": {
-                     "status": "healthy" if enhanced_agent_service.initialized else "unhealthy",
-                     "details": enhanced_agent_service.get_capabilities() if enhanced_agent_service.initialized else "not_initialized"
-                },
+                # "agent_service": {
+                #      "status": "healthy" if enhanced_agent_service.initialized else "unhealthy",
+                #      "details": enhanced_agent_service.get_capabilities() if enhanced_agent_service.initialized else "not_initialized"
+                # },
             },
         }
     except Exception as e:
