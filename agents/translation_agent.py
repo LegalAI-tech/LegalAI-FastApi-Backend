@@ -6,7 +6,7 @@ from typing import Dict, Any
 
 from services.translate_service import translate_text
 from utils.logger import logger
-from langchain.schema import HumanMessage
+from langchain_core.messages import HumanMessage
 
 
 class TranslationAgent:
@@ -23,7 +23,7 @@ class TranslationAgent:
     async def run(self, context: Dict[str, Any]) -> Dict[str, Any]:
         return await self.execute(context)
     
-    
+
     async def execute(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """
         Translation agent execution entrypoint.
