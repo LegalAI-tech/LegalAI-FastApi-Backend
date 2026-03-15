@@ -1,5 +1,4 @@
-import asyncio
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 from functools import lru_cache
 
 from services.translate_service import _INSTALLED_LANGUAGES

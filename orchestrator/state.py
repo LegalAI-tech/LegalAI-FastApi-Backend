@@ -7,51 +7,64 @@ class GraphState(TypedDict, total=False):
     query: str
     session_id: Optional[str]
     document_id: Optional[str]
-    conversation_id: Optional[str]
+
+    storage_url: Optional[str]
+    filename: Optional[str]
 
     input_language: Optional[str]
     output_language: Optional[str]
 
+
+    # Memory Context
+    conversation_id: Optional[str]
+    conversation_type: Optional[str]
+
+    user_role: Optional[str]
+
     history: Optional[List[dict]]
     previous_summary: Optional[str]
 
-    storage_url: Optional[str]
+    matter_id: Optional[str]
+    workspace_memory: Optional[Dict[str, Any]]
 
+
+    # Language Processing
     detected_language: Optional[str]
     translated_query: Optional[str]
+    translated_response: Optional[str]
 
-    
-    # Intent Flags
-    use_chat: bool
-    use_rag: bool
-    use_document_analysis: bool
-    use_translation: bool
-    use_web: bool
 
-    
+    # Intent Routing
+    use_chat: Optional[bool]
+    use_rag: Optional[bool]
+    use_document_analysis: Optional[bool]
+    use_web: Optional[bool]
+    use_translation: Optional[bool]
+
+
     # Agent Outputs
     chat_response: Optional[str]
+    updated_summary: Optional[str]
 
     rag_answer: Optional[str]
-    rag_sources: Optional[str]
+    rag_sources: Optional[List[str]]
 
     document_analysis: Optional[str]
 
-    translated_response: Optional[str]
-
     web_results: Optional[str]
 
-    
-    updated_summary: Optional[str]
+
+    # RAG Ingestion
+    ingested_document_id: Optional[str]
 
 
     # Final Response
     final_response: Optional[str]
 
+
+    # Observability
     agents_used: Optional[List[str]]
     execution_trace: Optional[List[Dict[str, Any]]]
     agent_outputs: Optional[Dict[str, Any]]
 
-    
-    # Status Tracking
-    errors: List[str]
+    errors: Optional[List[str]]

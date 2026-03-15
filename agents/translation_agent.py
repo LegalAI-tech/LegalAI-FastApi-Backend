@@ -16,10 +16,8 @@ class TranslationAgent:
         self._translation_failures = {}
         self._max_failures_per_content = 2
 
-    # =========================
+    
     # PUBLIC ENTRYPOINT
-    # =========================
-
     async def run(self, context: Dict[str, Any]) -> Dict[str, Any]:
         return await self.execute(context)
     
@@ -95,10 +93,7 @@ class TranslationAgent:
             )
 
 
-    # =========================
     # STRATEGY ROUTER
-    # =========================
-
     async def _route_translation_strategy(self, text, src, tgt):
 
         length = len(text)
@@ -112,10 +107,8 @@ class TranslationAgent:
         condensed = self._condense_for_translation(text)
         return await self._attempt_translation_with_retry(condensed, src, tgt)
 
-    # =========================
+    
     # SERVICE BRIDGE
-    # =========================
-
     async def _call_service(self, text, src, tgt):
 
         return await asyncio.get_running_loop().run_in_executor(
@@ -126,10 +119,7 @@ class TranslationAgent:
             tgt
         )
 
-    # =========================
     # RESULT HELPERS
-    # =========================
-
     def _success(self, output, meta=None):
 
         return {

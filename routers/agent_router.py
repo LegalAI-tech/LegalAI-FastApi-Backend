@@ -1,130 +1,174 @@
-# from typing import Optional, List, Any, Dict
-# from fastapi import APIRouter, HTTPException, UploadFile, File, Form, status
-# from pydantic import BaseModel, Field
-# import uuid
+from typing import Optional, List, Any, Dict
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, status
+from pydantic import BaseModel, Field
+import uuid
 
-# from orchestrator.graph import agent_graph
-# from utils.logger import logger
-# from utils.storage import upload_to_hf_hub
+from orchestrator.graph import agent_graph
+from utils.logger import logger
+from utils.storage import upload_to_hf_hub
 
-# router = APIRouter(prefix="/api/agent")
+router = APIRouter(prefix="/agent")
 
-# class AgentChatRequest(BaseModel):
 
-#     query: str = Field(..., description="User query")
-#     document_id: Optional[str] = Field(None, description="Optional document ID for document-based queries")
-#     session_id: Optional[str] = Field(None, description="Session ID for conversation continuity")
-#     input_language: Optional[str] = Field(None, description="Input language code (auto-detected if not provided)")
-#     output_language: Optional[str] = Field(None, description="Output language code")
 
-# class AgentChatResponse(BaseModel):
-#     response: str = Field(..., description="Agent's response")
-#     session_id: str = Field(..., description="Session ID")
-#     agents_used: Optional[List[str]] = Field(None, description="List of agents used in processing the query")
-#     execution_trace: Optional[List[Any]] = Field(None, description="Execution trace of the agent's reasoning steps")
-#     agents_outputs: Optional[Dict[str, Any]] = Field(None, description="Raw agent results")
-#     language_info: Optional[Dict[str, Any]] = Field(None, description="Language detection and processing info")
+# Request Schemas
+class AgentChatRequest(BaseModel):
 
-# class UploadAndChatRequest(BaseModel):
-#     file: UploadFile = Field(..., description="File to be uploaded and analyzed")
-#     query: str = Field(..., description="User query related to the uploaded document")
-#     session_id: Optional[str] = Field(None, description="Session ID for conversation continuity")
+    query: str = Field(..., description="User query")
+    session_id: Optional[str] = Field(None, description="Session ID for conversation continuity")
+    document_id: Optional[str] = Field(None, description="Optional document ID for document-based queries")
+    history: Optional[List[dict]] = Field(None, description="Conversation history")
+    previous_summary: Optional[str] = Field(None, description="Previous conversation summary")
+    conversation_id: Optional[str] = Field(None, description="Conversation identifier")
+    conversation_type: Optional[str] = Field(None, description="USER or LAWYER")
+    user_role: Optional[str] = Field(None, description="CITIZEN | LAWYER | FIRM_MEMBER")
+    matter_id: Optional[str] = Field(None, description="Workspace (matter) ID")
+    workspace_memory: Optional[Dict[str, Any]] = Field(None, description="Workspace persistent memory")
+    input_language: Optional[str] = Field(None, description="Input language code")
+    output_language: Optional[str] = Field(None, description="Desired output language")
 
-# class UploadAndChatResponse(BaseModel):
-#     document_id: str = Field(..., description="Generated document ID")
-#     storage_url: str = Field(..., description="Document storage URL")
-#     agent_response: Any = Field(..., description="Agent's analysis response")
-#     session_id: str = Field(..., description="Session ID")
-#     agents_used: Optional[List[str]] = Field(None, description="List of agents used")
-#     execution_trace: Optional[List[Any]] = Field(None, description="Execution trace of the agent's reasoning steps")
-#     agents_outputs: Optional[Dict[str, Any]] = Field(None, description="Raw agent results")
-#     language_info: Optional[Dict[str, Any]] = Field(None, description="Language processing information")
-    
 
-# @router.post("/chat", response_model=AgentChatResponse)
-# async def agent_chat(req: AgentChatRequest):
-#     """
-#     Agent mode chat.
-#     Request is routed through the LangGraph orchestrator.
-#     """
+class AgentChatResponse(BaseModel):
 
-#     try:
+    response: str = Field(..., description="Agent's response")
+    session_id: str = Field(..., description="Session ID")
+    agents_used: Optional[List[str]] = Field(None, description="Agents used in processing")
+    execution_trace: Optional[List[Any]] = Field(None, description="Agent reasoning trace")
+    agent_outputs: Optional[Dict[str, Any]] = Field(None, description="Raw outputs from each agent")
+    language_info: Optional[Dict[str, Any]] = Field(None, description="Language processing information")
 
-#         session_id = req.session_id or str(uuid.uuid4())
 
-#         # Build GraphState
-#         state = {
-#             "query": req.query,
-#             "session_id": session_id,
-#             "document_id": req.document_id,
-#             "input_language": req.input_language,
-#             "output_language": req.output_language
-#         }
 
-#         logger.info(
-#             f"Agent chat request received (session={session_id}) "
-#             f"query='{req.query[:50]}...'"
-#         )
+# Upload Schemas
+class UploadAndChatResponse(BaseModel):
 
-#         # Invoke orchestrator
-#         result = await agent_graph.ainvoke(state)
+    document_id: Optional[str] = Field(None, description="Generated document ID")
+    storage_url: str = Field(..., description="Document storage URL")
+    response: str = Field(..., description="Agent response")
+    session_id: str = Field(   ..., description="Session ID")
+    agents_used: Optional[List[str]] = Field(None, description="Agents used")
+    execution_trace: Optional[List[Any]] = Field(None, description="Execution trace")
+    agent_outputs: Optional[Dict[str, Any]] = Field(None, description="Agent outputs")
+    language_info: Optional[Dict[str, Any]] = Field(None, description="Language processing information")
 
-#         return AgentChatResponse(
-#             response=result["response"],
-#             session_id=session_id,
-#             agents_used=result.get("agents_used"),
-#             execution_trace=result.get("execution_trace"),
-#             agents_outputs=result.get("agents_outputs"),
-#             language_info=result.get("language_info")
-#         )
 
-#     except Exception as e:
 
-#         logger.error(f"Agent chat error: {e}", exc_info=True)
+# Agent Chat Endpoint
+@router.post("/chat", response_model=AgentChatResponse)
+async def agent_chat(req: AgentChatRequest):
+    """
+    Agent mode chat.
+    Request is routed through the LangGraph orchestrator.
+    """
 
-#         raise HTTPException(
-#             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-#             detail="The agent encountered an internal error."
-#         )
-    
+    try:
 
-# @router.post("/upload-and-chat")
-# async def upload_and_chat(req: UploadAndChatRequest):
+        session_id = req.session_id or str(uuid.uuid4())
 
-#     try:
+        # Build GraphState
+        state = {
+            "query": req.query,
+            "session_id": session_id,
+            "document_id": req.document_id,
+            "history": req.history,
+            "previous_summary": req.previous_summary,
+            "conversation_id": req.conversation_id,
+            "conversation_type": req.conversation_type,
+            "user_role": req.user_role,
+            "matter_id": req.matter_id,
+            "workspace_memory": req.workspace_memory,
+            "input_language": req.input_language,
+            "output_language": req.output_language
+        }
 
-#         session_id = req.session_id or str(uuid.uuid4())
+        logger.info(
+            f"Agent chat request received "
+            f"(session={session_id}) "
+            f"query='{req.query[:50]}...'"
+        )
 
-#         # Step 1: Upload file
-#         storage_url = await upload_to_hf_hub(req.file)
+        
+        result = await agent_graph.ainvoke(state)
 
-#         # Step 2: Send request to orchestrator
-#         state = {
-#             "query": req.query,
-#             "session_id": session_id,
-#             "storage_url": storage_url,
-#             "filename": req.file.filename
-#         }
+        return AgentChatResponse(
+            response=result.get("final_response"),
+            session_id=session_id,
+            agents_used=result.get("agents_used"),
+            execution_trace=result.get("execution_trace"),
+            agent_outputs=result.get("agent_outputs"),
+            language_info={
+                "detected_language": result.get("detected_language"),
+                "translated_query": result.get("translated_query"),
+                "translated_response": result.get("translated_response")
+            }
+        )
 
-#         # Step 3 — Run orchestrator
-#         result = await agent_graph.ainvoke(state)
+    except Exception as e:
 
-#         # Step 4 — Construct response
-#         return UploadAndChatResponse(
-#             document_id=result["document_id"],
-#             storage_url=storage_url,
-#             response=result["response"],
-#             session_id=session_id,
-#             agents_used=result.get("agents_used"),
-#             execution_trace=result.get("execution_trace"),
-#             language_info=result.get("language_info")
-#         )
+        logger.error(f"Agent chat error: {e}", exc_info=True)
 
-#     except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The agent encountered an internal error."
+        )
 
-#         logger.error(f"Upload and chat error: {e}", exc_info=True)
 
-#         raise HTTPException(
-#             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-#             detail="Upload and chat failed."
-#         )
+
+# Upload and Chat Endpoint
+@router.post("/upload-and-chat", response_model=UploadAndChatResponse)
+async def upload_and_chat(
+    file: UploadFile = File(...),
+    query: str = Form(...),
+    session_id: Optional[str] = Form(None)
+):
+
+    try:
+
+        session_id = session_id or str(uuid.uuid4())
+
+        # Step 1 — Upload file to storage
+        storage_url = await upload_to_hf_hub(file)
+
+        logger.info(
+            f"File uploaded successfully: {file.filename}"
+        )
+
+        # Step 2 — Build GraphState
+        state = {
+
+            "query": query,
+
+            "session_id": session_id,
+
+            "storage_url": storage_url,
+
+            "filename": file.filename
+        }
+
+        # Step 3 — Invoke orchestrator
+        result = await agent_graph.ainvoke(state)
+
+        # Step 4 — Build response
+        return UploadAndChatResponse(
+            document_id=result.get("ingested_document_id"),
+            storage_url=storage_url,
+            response=result.get("final_response"),
+            session_id=session_id,
+            agents_used=result.get("agents_used"),
+            execution_trace=result.get("execution_trace"),
+            agent_outputs=result.get("agent_outputs"),
+            language_info={
+                "detected_language": result.get("detected_language"),
+                "translated_query": result.get("translated_query"),
+                "translated_response": result.get("translated_response")
+            }
+        )
+
+    except Exception as e:
+
+        logger.error(f"Upload and chat error: {e}", exc_info=True)
+
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Upload and chat failed."
+        )

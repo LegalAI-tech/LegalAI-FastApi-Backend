@@ -8,10 +8,8 @@ from utils.logger import logger
 from services.rag_service import rag_service
 
 
-# ============================================================
-# LangGraph State
-# ============================================================
 
+# LangGraph State
 class RagState(TypedDict):
     # Inputs
     query: str
@@ -33,10 +31,8 @@ class RagState(TypedDict):
     query_time: float
 
 
-# ============================================================
-# RagAgent
-# ============================================================
 
+# RagAgent
 class RagAgent:
     """
     Decision & orchestration layer for RAG.
@@ -46,10 +42,8 @@ class RagAgent:
     def __init__(self):
         self.graph = self._build_graph()
 
-    # ----------------------------------------
-    # Decision helpers
-    # ----------------------------------------
 
+    # Decision helpers
     def _is_meta_query(self, query: str) -> bool:
         """Detect if query is asking for document overview/summary."""
         meta_patterns = [
@@ -69,10 +63,8 @@ class RagAgent:
         query_lower = query.lower()
         return any(re.search(pattern, query_lower) for pattern in meta_patterns)
 
-    # --------------------------------------------------------
+    
     # Graph Construction
-    # --------------------------------------------------------
-
     def _build_graph(self):
         graph = StateGraph(RagState)
 
@@ -115,9 +107,8 @@ class RagAgent:
 
         return graph.compile()
 
-    # --------------------------------------------------------
+
     # Nodes
-    # --------------------------------------------------------
 
     async def _check_service_ready(self, state: RagState):
         if not rag_service.initialized:
@@ -231,10 +222,8 @@ class RagAgent:
             "query_time": round(time.time() - start, 2),
         }
 
-    # --------------------------------------------------------
+    
     # Public API
-    # --------------------------------------------------------
-
     async def run(self, context: dict) -> dict:
 
         query = context.get("query")

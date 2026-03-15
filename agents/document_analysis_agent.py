@@ -7,10 +7,8 @@ from utils.logger import logger
 from services.rag_service import rag_service
 
 
-# ============================================================
-# LangGraph State
-# ============================================================
 
+# LangGraph State
 class AnalysisState(TypedDict):
     # Input
     document_id: str
@@ -28,10 +26,8 @@ class AnalysisState(TypedDict):
     analysis_time: float
 
 
-# ============================================================
-# DocumentAnalysisAgent
-# ============================================================
 
+# DocumentAnalysisAgent
 class DocumentAnalysisAgent:
     """
     Tier orchestration layer for document analysis.
@@ -41,10 +37,8 @@ class DocumentAnalysisAgent:
     def __init__(self):
         self.graph = self._build_graph()
 
-    # --------------------------------------------------------
+    
     # Graph construction
-    # --------------------------------------------------------
-
     def _build_graph(self):
         graph = StateGraph(AnalysisState)
 
@@ -74,10 +68,8 @@ class DocumentAnalysisAgent:
 
         return graph.compile()
 
-    # --------------------------------------------------------
+    
     # Nodes
-    # --------------------------------------------------------
-
     async def _check_service_ready(self, state: AnalysisState):
         if not rag_service.initialized:
             return {
