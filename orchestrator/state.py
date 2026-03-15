@@ -1,6 +1,6 @@
 from typing import TypedDict, Optional, List, Dict, Any
 from typing_extensions import Annotated
-from operators import add
+from operator import add
 
 class GraphState(TypedDict, total=False):
 
