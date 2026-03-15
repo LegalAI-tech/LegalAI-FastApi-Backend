@@ -1,229 +1,355 @@
 ---
-title: Legal Ai Backend 1
-emoji: 🔥
+app_port: 8080
 colorFrom: yellow
 colorTo: gray
-sdk: docker
-app_port: 8080
-pinned: false
+emoji: ⚖️
 license: mit
+pinned: false
+sdk: docker
+title: Nyay Mitra Legal AI Backend
 ---
 
 # ⚖️ Nyay Mitra - Legal AI Assistant Backend
 
-AI-powered legal assistant backend with intelligent document analysis, multi-language support, and advanced RAG capabilities for Indian legal matters.
+AI-powered legal assistant backend designed for Indian legal workflows,
+featuring agentic orchestration, intelligent document analysis,
+multilingual support, and Retrieval-Augmented Generation (RAG).
 
-## Overview
+This backend provides the AI reasoning layer for Nyay Mitra and is
+intended to work alongside a Node.js backend that handles
+authentication, database operations, and request routing.
 
-Nyay Mitra is an AI backend service specifically designed for Indian legal systems. This service provides the AI processing layer for legal document analysis, intelligent chat, translation, and document generation. It is designed to work with a separate Node.js backend that handles database operations and authentication.
+------------------------------------------------------------------------
 
-**Architecture:**
-`Frontend Application → Node.js Backend (Auth/DB) → AI Backend (This Service) → External AI Services`
+# Overview
 
-*Built by Tejasvi Aryan.*
+Nyay Mitra is an AI-powered legal assistant system designed for the
+Indian legal ecosystem.
 
-## Key Capabilities
+It supports:
 
-- **Intelligent AI Agent**: Multi-tool reasoning engine with workflow automation
-- **Document Processing**: Upload, classify, and analyze legal documents
-- **RAG-Powered Q&A**: Ask questions about documents with contextual accuracy
-- **Multi-Language Support**: Translate between multiple languages including major Indian languages
-- **Document Generation**: Create legal documents from templates with AI assistance
-- **Language Detection**: Automatic detection and routing of translations
-- **Document Deduplication**: Prevent duplicate uploads with SHA-256 hashing
-- **Adaptive Analysis**: Smart document analysis based on size and complexity
+-   Conversational legal assistance
+-   Document upload and analysis
+-   Contextual RAG-based document Q&A
+-   Automatic language detection
+-   Multilingual translation
+-   Legal document generation
 
-## Tech Stack
+The system uses LangGraph-based multi-agent orchestration to route
+requests to specialized AI agents.
 
-| Component | Technology | Purpose |
-| :--- | :--- | :--- |
-| **Framework** | FastAPI 0.111.0 | Async API server |
-| **LLM** | Google Gemini 2.5 | AI reasoning and generation |
-| **Orchestration** | LangChain 0.1.20 | AI workflow management |
-| **RAG Engine** | LlamaIndex 0.10.34 | Document indexing |
-| **Vector Store**| ChromaDB 0.4.24 | Semantic search |
-| **Embeddings**| Gemini text-embedding-004 | Document vectorization |
-| **Translation**| Argos Translate 1.9.0 | Self-hosted translation |
-| **Storage** | Hugging Face Datasets | Document persistence |
-| **Templates** | Jinja2 3.1.4 | Document generation |
+## System Architecture
 
-## API Documentation
+Frontend ↓\
+Node.js Backend (Auth + DB + API Gateway)\
+↓\
+AI Backend (This Service)\
+↓\
+LangGraph Agent Orchestrator\
+↓\
+Specialized AI Agents\
+↓\
+External AI Services
 
-- **Interactive API Documentation:** [https://aryan195a-legal-ai-backend-1.hf.space/docs#/]([SwaggerUI](https://aryan195a-legal-ai-backend-1.hf.space/docs#/))
+------------------------------------------------------------------------
 
-## API Endpoints
+# Core Capabilities
 
-### Agent Endpoints (Primary Interface)
+## Agentic AI Orchestration
 
-- **Chat with AI Agent**
-  `POST /api/v1/agent/chat`
-  Main conversational interface with intelligent reasoning, automatic language detection, and multi-step workflows.
+Nyay Mitra uses LangGraph-based agent orchestration to coordinate
+multiple AI capabilities including:
 
-- **Upload Document and Chat**
-  `POST /api/v1/agent/upload-and-chat`
-  Upload a document for instant analysis with automatic duplicate detection and RAG indexing.
+-   Chat agent
+-   RAG agent
+-   Document analysis agent
+-   Translation agent
+-   Language detection agent
 
-- **Get Agent Capabilities**
-  `GET /api/v1/agent/capabilities`
-  Returns agent tools, supported languages, and system capabilities.
+The orchestrator dynamically decides which agents should run.
 
-- **Detect Language**
-  `POST /api/v1/agent/detect-language`
-  Detect the language of input text and suggest output language.
+## Document Processing
 
-- **Get Supported Languages**
-  `GET /api/v1/agent/languages`
-  List all languages available for translation.
+Users can upload legal documents for analysis.
 
-### Document Deduplication Endpoints
+Features:
 
-- **Check for Duplicate**
-  `POST /api/v1/agent/deduplication/check`
-  Check if a document already exists using content hash.
+-   Automatic document ingestion
+-   Semantic chunking
+-   Vector embeddings
+-   Vector storage
+-   Intelligent analysis based on document size
 
-- **Register Document**
-  `POST /api/v1/agent/deduplication/register`
-  Register a new document in the deduplication system.
+## Retrieval Augmented Generation (RAG)
 
-- **Get Deduplication Stats**
-  `GET /api/v1/agent/deduplication/stats`
-  View statistics about cached documents and unique hashes.
+Users can ask questions about uploaded documents.
 
-- **Get Document Metadata**
-  `GET /api/v1/agent/deduplication/metadata/{document_id}`
-  Retrieve metadata for a specific document.
+The system:
 
-- **Remove from Cache**
-  `DELETE /api/v1/agent/deduplication/cache/{document_id}`
-  Remove a document from deduplication cache.
+1.  Retrieves relevant document chunks
+2.  Builds contextual prompts
+3.  Generates grounded answers using an LLM
 
-- **Clear Cache**
-  `DELETE /api/v1/agent/deduplication/cache`
-  Clear entire deduplication cache.
+## Multilingual Support
 
-### RAG Chat Endpoints
+The backend supports multiple Indian languages.
 
-- **General Chat**
-  `POST /api/v1/chat`
-  General legal knowledge chatbot without document context.
+Features:
 
-- **Document Q&A**
-  `POST /api/v1/chat/rag`
-  Ask specific questions about uploaded documents.
+-   Automatic language detection
+-   Query translation to English
+-   Response translation back to user language
 
-- **Batch Questions**
-  `POST /api/v1/chat/rag/batch`
-  Process multiple questions about the same document efficiently.
+## Intelligent Response Synthesis
 
-- **Document Info**
-  `GET /api/v1/chat/rag/document/{document_id}/info`
-  Get metadata and statistics about a specific document.
+Multiple agents may run simultaneously. The synthesizer node combines
+outputs into a coherent response.
 
-### Translation Endpoints
+Example agents:
 
-- **Translate Text**
-  `POST /api/v1/translate`
-  Translate text between any supported language pair.
-  *Supported Languages: English, Hindi, French, Urdu, Tamil, Bengali, Gujarati, Kannada, Malayalam, Telugu*
+-   Chat Agent
+-   RAG Agent
+-   Document Analysis Agent
 
-- **Get Supported Languages**
-  `GET /api/v1/translate/languages`
-  List available translation languages.
+Outputs are merged into one final response.
 
-### Document Generation Endpoints
+------------------------------------------------------------------------
 
-- **List Templates**
-  `GET /api/v1/generate-document/templates`
-  Get available Jinja2 template files.
+# Technology Stack
 
-- **Generate Document**
-  `POST /api/v1/generate-document`
-  Create a legal document from a template with provided data.
+  -----------------------------------------------------------------------
+  Component                Technology                 Purpose
+  ------------------------ -------------------------- -------------------
+  Framework                FastAPI                    Async API server
 
-### System Endpoints
+  Agent Orchestration      LangGraph                  Multi-agent
+                                                      workflow engine
 
-- **System Overview**
-  `GET /`
-  Service status, version info, and quick start guide.
+  LLM                      Google Gemini              Text generation
 
-- **Health Check**
-  `GET /health`
-  Comprehensive health check of all services.
+  RAG Framework            LlamaIndex                 Document retrieval
 
-- **RAG Status**
-  `GET /api/v1/status`
-  Current RAG service and indexing status.
+  Vector Store             ChromaDB                   Semantic search
 
-## Supported Languages
+  Embeddings               Gemini embeddings          Vector
+                                                      representation
 
-- English (en)
-- Hindi (hi) - हिंदी
-- French (fr) - Français
-- Urdu (ur) - اردو
-- Tamil (tam) - தமிழ்
-- Bengali (bn) - বাংলা
-- Gujarati (gu) - ગુજરાતી
-- Kannada (kn) - ಕನ್ನಡ
-- Malayalam (ml) - മലയാളം
-- Telugu (te) - తెలుగు
+  Translation              Argos Translate            Offline translation
 
-Translation works directly between languages or via English as a bridge language.
+  Language Detection       Custom detection service   Auto language
+                                                      routing
 
-## Performance Specifications
+  Storage                  Hugging Face Hub           Document storage
 
-- **Chunk Size**: 800 characters with 150 overlap
-- **Max Chunks per Query**: 12 (adaptive)
-- **Context Limit**: 8,000 tokens (~32,000 characters)
-- **Analysis Limit**: 20,000 tokens (~80,000 characters)
-- **Similarity Threshold**: 0.3
-- **Deduplication**: SHA-256 content hashing
+  Document Parsing         LlamaIndex readers         File processing
+  -----------------------------------------------------------------------
 
-## Service Initialization
+------------------------------------------------------------------------
 
-Services initialize automatically on startup:
+# Agent System Architecture
 
-1.  Translation Service (Argos Translate packages)
-2.  Language Detection Service (langdetect models)
-3.  RAG Service (LlamaIndex + ChromaDB)
-4.  Enhanced Agent Service (all tools + deduplication)
-5.  Background Re-indexing (HF Hub sync)
+The AI system operates through a LangGraph execution pipeline.
 
-Check initialization status at the `/health` endpoint.
+workspace_context_node\
+↓\
+language_detection_node\
+↓\
+translation_node (optional)\
+↓\
+document_ingestion_node (for uploads)\
+↓\
+intent_router_node\
+↓\
+chat_node / rag_node / document_analysis_node (parallel)\
+↓\
+synthesizer_node\
+↓\
+translation_node (optional)\
+↓\
+END
 
-## Integration Notes
+------------------------------------------------------------------------
 
-This AI backend is designed to be called by your Node.js backend, which should:
+# API Documentation
 
-- Handle user authentication and authorization
-- Manage database operations
-- Route requests to this AI service
-- Process and cache responses as needed
-- Handle rate limiting and request validation
+Interactive documentation is available at:
 
-The frontend should communicate with the Node.js backend, not directly with this AI service.
+/docs
 
-## Legal Disclaimer
+Example:
 
-This AI system is for informational and educational purposes only.
+https://`<your-domain>`{=html}/docs
 
-- Does NOT provide legal advice
-- Does NOT replace qualified legal professionals
-- Does NOT guarantee accuracy or completeness
-- Should be verified by legal experts
+------------------------------------------------------------------------
 
-Always consult a qualified legal professional for specific legal matters.
+# API Endpoints
 
-## Resources
+## Agent Endpoints
 
-- **API Documentation**: `/docs`
-- **Health Check**: `/health`
-- **System Status**: `/`
-- **FastAPI**: [https://fastapi.tiangolo.com](https://fastapi.tiangolo.com)
-- **LangChain**: [https://langchain.com](https://langchain.com)
-- **LlamaIndex**: [https://docs.llamaindex.ai](https://docs.llamaindex.ai)
+### Chat with AI Agent
 
----
-**Version**: 2.1.0
-**Last Updated**: 2025-01-07
-**Built by**: Team CodeCrafters
-**License**: MIT
+POST /api/v1/agent/chat
+
+Main conversational endpoint with multi-agent reasoning, language
+detection, and translation.
+
+### Upload Document and Chat
+
+POST /api/v1/agent/upload-and-chat
+
+Upload a document and immediately interact with it. The system
+automatically ingests, indexes, analyzes, and enables RAG queries.
+
+------------------------------------------------------------------------
+
+## Language Detection
+
+### Detect Language
+
+POST /api/v1/language-detection/detect
+
+Detect the language of input text.
+
+### Supported Languages
+
+GET /api/v1/language-detection/languages
+
+Returns all supported languages.
+
+------------------------------------------------------------------------
+
+## Translation
+
+### Translate Text
+
+POST /api/v1/translate
+
+Translate text between supported languages.
+
+### List Translation Languages
+
+GET /api/v1/translate/languages
+
+------------------------------------------------------------------------
+
+## Document Generation
+
+### List Templates
+
+GET /api/v1/generate-document/templates
+
+### Generate Legal Document
+
+POST /api/v1/generate-document
+
+Generate documents using Jinja templates.
+
+------------------------------------------------------------------------
+
+## RAG Testing
+
+### RAG Status
+
+GET /api/v1/status
+
+Returns indexing and RAG service status.
+
+------------------------------------------------------------------------
+
+# Supported Languages
+
+Supported languages include:
+
+-   English
+-   Hindi
+-   Tamil
+-   Telugu
+-   Kannada
+-   Malayalam
+-   Gujarati
+-   Bengali
+-   Urdu
+-   French
+
+Translation works either directly or through English as an intermediate
+language.
+
+------------------------------------------------------------------------
+
+# Document Processing Specifications
+
+  Feature                Value
+  ---------------------- -------------------
+  Chunk Size             800 characters
+  Chunk Overlap          150 characters
+  Max Retrieval Chunks   \~15
+  Context Limit          \~8000 tokens
+  Analysis Limit         \~20000 tokens
+  Embedding Model        Gemini embeddings
+
+------------------------------------------------------------------------
+
+# Service Initialization
+
+Services automatically initialize during application startup:
+
+1.  Translation Service
+2.  Language Detection Service
+3.  RAG Service
+4.  Vector Index Initialization
+
+Check system status using:
+
+GET /health
+
+------------------------------------------------------------------------
+
+# System Endpoints
+
+## System Overview
+
+GET /
+
+## Health Check
+
+GET /health
+
+Returns health status for RAG service, translation service, and language
+detection service.
+
+------------------------------------------------------------------------
+
+# Integration With Node Backend
+
+This AI backend is intended to be used with a Node.js backend that
+handles:
+
+-   authentication
+-   user management
+-   database operations
+-   API gateway
+-   caching
+-   rate limiting
+
+Architecture:
+
+Frontend → Node Backend → AI Backend
+
+The frontend should not call the AI backend directly.
+
+------------------------------------------------------------------------
+
+# Legal Disclaimer
+
+This system is designed for informational and educational purposes only.
+
+It: - does not provide legal advice - does not replace licensed legal
+professionals - does not guarantee legal accuracy
+
+Always consult qualified legal professionals for legal matters.
+
+------------------------------------------------------------------------
+
+Version: 3.0.0\
+Built by: Tejasvi Aryan\
+License: MIT

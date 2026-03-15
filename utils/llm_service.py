@@ -1,5 +1,5 @@
 from langchain_google_genai import ChatGoogleGenerativeAI
-from core.config import settings
+from utils.config import settings
 
 chat_llm = ChatGoogleGenerativeAI(
     model="gemini-2.5-flash",
