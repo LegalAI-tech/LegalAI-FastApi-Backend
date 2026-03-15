@@ -652,7 +652,7 @@ class RAGService:
             # -------------------------
 
             prompt_template = ChatPromptTemplate.from_messages([
-                ("system", llm_prompt),
+                ("system", llm_prompt + "\n\nContext:\n{context}"),
                 ("human", "Question: {question}")
             ])
 
@@ -866,7 +866,7 @@ class RAGService:
             "Document Summaries:\n{summaries}"
         )
         
-        analysis_chain = analysis_prompt | self.pro_llm | StrOutputParser()
+        analysis_chain = analysis_prompt | self.flash_llm | StrOutputParser()
         return await analysis_chain.ainvoke({"summaries": combined_summaries})
 
     async def _section_based_analysis(self, selected_nodes: List) -> str:
@@ -924,7 +924,7 @@ class RAGService:
             "Section Analyses:\n{section_analyses}"
         )
         
-        final_chain = final_prompt | self.pro_llm | StrOutputParser()
+        final_chain = final_prompt | self.flash_llm | StrOutputParser()
         return await final_chain.ainvoke({"section_analyses": combined_analysis})
 
 # Global instance
