@@ -2,26 +2,27 @@ from orchestrator.state import GraphState
 from orchestrator.service_registry import service_registry
 from utils.logger import logger
 
-
 rag_agent = service_registry.rag_agent
 
 
-async def rag_node(state: GraphState) -> GraphState:
+async def rag_node(state: GraphState) -> dict:
     """
     Executes the RAG agent for document-based queries.
+
+    Returns only updated fields to avoid LangGraph
+    concurrent state update conflicts.
     """
 
     if not state.get("use_rag"):
-        return state
+        return {}
 
     document_id = state.get("document_id")
 
-    if not document_id:
-        logger.warning("[RagNode] Skipping — no document_id")
-        return state
+    if not document_id or document_id == "string":
+        logger.warning("[RagNode] Skipping — invalid document_id")
+        return {}
 
     try:
-
         logger.info("[RagNode] Executing RAG agent")
 
         query = state.get("translated_query") or state.get("query")
@@ -31,35 +32,34 @@ async def rag_node(state: GraphState) -> GraphState:
             "document_id": document_id
         })
 
-        if result.get("status") == "success":
+        updates = {}
 
-            state["rag_answer"] = result.get("answer")
-            state["rag_sources"] = result.get("sources")
+        if result.get("status") == "success":
+            updates["rag_answer"] = result.get("answer")
+            updates["rag_sources"] = result.get("sources")
 
         else:
-
-            state.setdefault("errors", []).append(
+            updates["errors"] = [
                 f"RAG error: {result.get('status')}"
-            )
+            ]
 
-        
-        # Observability
-        state.setdefault("agents_used", []).append("rag_agent")
+        updates["agents_used"] = ["rag_agent"]
 
-        state.setdefault("agent_outputs", {})["rag_agent"] = result
+        updates["agent_outputs"] = {
+            "rag_agent": result
+        }
 
-        state.setdefault("execution_trace", []).append({
+        updates["execution_trace"] = [{
             "agent": "rag_agent",
             "status": result.get("status"),
             "query_time": result.get("query_time")
-        })
+        }]
 
-        return state
+        return updates
 
     except Exception as e:
-
         logger.error("[RagNode] Failure", exc_info=True)
 
-        state.setdefault("errors", []).append(str(e))
-
-        return state
+        return {
+            "errors": [str(e)]
+        }

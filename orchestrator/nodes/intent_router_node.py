@@ -1,20 +1,13 @@
 from orchestrator.state import GraphState
 from utils.logger import logger
+from utils.llm_service import llm_generate
 
 
 async def intent_router_node(state: GraphState) -> GraphState:
-    """
-    Determine which agents should run based on query context.
-
-    This node sets:
-    - use_chat
-    - use_rag
-    - use_document_analysis
-    - use_web
-    """
 
     try:
 
+        query = state.get("translated_query") or state.get("query")
         document_id = state.get("document_id")
         storage_url = state.get("storage_url")
 
@@ -23,38 +16,62 @@ async def intent_router_node(state: GraphState) -> GraphState:
         state["use_document_analysis"] = False
         state["use_web"] = False
 
-        
-        # DOCUMENT FLOW
-        if document_id:
 
-            logger.info("[IntentRouter] Document context detected")
+        # Upload always takes priority
+        if storage_url and storage_url.strip() not in ["", "string"]:
 
-            state["use_rag"] = True
+            logger.info("[IntentRouter] Upload detected")
+
             state["use_document_analysis"] = True
 
-        
-        # DEFAULT CHAT
-        if not any([
-            state["use_rag"],
-            state["use_document_analysis"],
-            state["use_web"]
-        ]):
+            return state
 
-            logger.info("[IntentRouter] Default → chat")
+
+        # If document context exists → classify query
+        if document_id and document_id.strip() not in ["", "string"]:
+
+            prompt = f"""
+You are an AI routing system for a legal assistant.
+
+Classify the user request into ONE of these categories:
+
+document_question
+document_summary
+
+Query:
+{query}
+
+Return ONLY the category name.
+"""
+
+            intent = (await llm_generate(prompt)).strip().lower()
+
+            logger.info(f"[IntentRouter] LLM classified intent: {intent}")
+
+
+            if intent == "document_summary":
+
+                state["use_document_analysis"] = True
+
+            else:
+
+                state["use_rag"] = True
+
+        else:
 
             state["use_chat"] = True
 
-        
+
         # Observability
         state.setdefault("execution_trace", []).append({
             "node": "intent_router",
             "use_chat": state["use_chat"],
             "use_rag": state["use_rag"],
-            "use_document_analysis": state["use_document_analysis"],
-            "use_web": state["use_web"]
+            "use_document_analysis": state["use_document_analysis"]
         })
 
         return state
+
 
     except Exception as e:
 

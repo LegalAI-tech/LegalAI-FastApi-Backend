@@ -1,5 +1,6 @@
 from typing import TypedDict, Optional, List, Dict, Any
-
+from typing_extensions import Annotated
+from operators import add
 
 class GraphState(TypedDict, total=False):
 
@@ -63,8 +64,8 @@ class GraphState(TypedDict, total=False):
 
 
     # Observability
-    agents_used: Optional[List[str]]
-    execution_trace: Optional[List[Dict[str, Any]]]
+    agents_used: Annotated[List[str], add]
+    execution_trace: Annotated[List[Dict[str, Any]], add]
     agent_outputs: Optional[Dict[str, Any]]
 
-    errors: Optional[List[str]]
+    errors: Annotated[List[str], add]

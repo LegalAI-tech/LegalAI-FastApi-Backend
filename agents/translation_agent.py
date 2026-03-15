@@ -364,7 +364,7 @@ class TranslationAgent:
                     
                 # Perform Argos translation
                 result = await self._call_service(
-                    None, translate_text, clean_text, src, tgt
+                    clean_text, src, tgt
                 )
                 
                 # Check if translation is garbage

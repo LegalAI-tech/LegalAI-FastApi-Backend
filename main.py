@@ -87,7 +87,7 @@ app.add_middleware(
 
 
 # API routers
-API_PREFIX = "/api/v1"
+API_PREFIX = "/api/v3"
 
 # Primary AI agent orchestrator
 app.include_router(agent_router, prefix=API_PREFIX, tags=["Agent Orchestrator"])

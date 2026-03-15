@@ -2,20 +2,20 @@ from orchestrator.state import GraphState
 from orchestrator.service_registry import service_registry
 from utils.logger import logger
 
-
 chat_agent = service_registry.general_chat_agent
 
 
-async def chat_node(state: GraphState) -> GraphState:
+async def chat_node(state: GraphState) -> dict:
     """
     Executes the GeneralChatAgent when chat intent is enabled.
+
+    Returns only updated fields for safe LangGraph state merging.
     """
 
     if not state.get("use_chat"):
-        return state
+        return {}
 
     try:
-
         logger.info("[ChatNode] Executing general chat agent")
 
         query = state.get("translated_query") or state.get("query")
@@ -26,34 +26,33 @@ async def chat_node(state: GraphState) -> GraphState:
             "previous_summary": state.get("previous_summary")
         })
 
-        if result["status"] == "success":
+        updates = {}
 
-            state["chat_response"] = result.get("response")
+        if result["status"] == "success":
+            updates["chat_response"] = result.get("response")
 
             if result.get("updated_summary"):
-                state["updated_summary"] = result.get("updated_summary")
+                updates["updated_summary"] = result.get("updated_summary")
 
         else:
+            updates["errors"] = [result.get("error")]
 
-            state.setdefault("errors", []).append(result.get("error"))
+        updates["agents_used"] = ["general_chat_agent"]
 
-        
-        # Observability
-        state.setdefault("agents_used", []).append("general_chat_agent")
+        updates["agent_outputs"] = {
+            "general_chat_agent": result
+        }
 
-        state.setdefault("agent_outputs", {})["general_chat_agent"] = result
-
-        state.setdefault("execution_trace", []).append({
+        updates["execution_trace"] = [{
             "agent": "general_chat_agent",
             "status": result.get("status")
-        })
+        }]
 
-        return state
+        return updates
 
     except Exception as e:
-
         logger.error("[ChatNode] Failure", exc_info=True)
 
-        state.setdefault("errors", []).append(str(e))
-
-        return state
+        return {
+            "errors": [str(e)]
+        }

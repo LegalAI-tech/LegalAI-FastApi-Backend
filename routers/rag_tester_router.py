@@ -9,7 +9,7 @@ from agents.rag_agent import RagAgent
 from agents.document_analysis_agent import DocumentAnalysisAgent
 
 
-router = APIRouter(prefix="/rag-test", tags=["RAG Tester"])
+router = APIRouter(prefix="/rag-test")
 
 rag_agent = RagAgent()
 analysis_agent = DocumentAnalysisAgent()
