@@ -4,45 +4,41 @@ from orchestrator.state import GraphState
 
 # Nodes
 from orchestrator.nodes.workspace_context_node import workspace_context_node
-
 from orchestrator.nodes.language_detection_node import language_detection_node
 from orchestrator.nodes.translation_node import translation_node
-
 from orchestrator.nodes.intent_router_node import intent_router_node
-
 from orchestrator.nodes.document_ingestion_node import document_ingestion_node
-
 from orchestrator.nodes.chat_node import chat_node
 from orchestrator.nodes.rag_node import rag_node
 from orchestrator.nodes.document_analysis_node import document_analysis_node
-
 from orchestrator.nodes.synthesizer_node import synthesizer_node
-
 
 
 # Routing Functions
 def route_after_language_detection(state: GraphState):
 
+    storage_url = state.get("storage_url")
+
     if state.get("use_translation"):
         return "translation_node"
 
-    if state.get("storage_url"):
+    if storage_url and storage_url not in ["", "string"]:
         return "document_ingestion_node"
 
     return "intent_router_node"
+
 
 def route_after_translation(state: GraphState):
 
-    if state.get("storage_url"):
+    storage_url = state.get("storage_url")
+
+    if storage_url and storage_url not in ["", "string"]:
         return "document_ingestion_node"
 
     return "intent_router_node"
 
+
 def route_after_intent(state: GraphState):
-    """
-    Route execution to the required agents.
-    Supports parallel execution.
-    """
 
     routes = []
 
@@ -62,17 +58,13 @@ def route_after_intent(state: GraphState):
 
 
 def route_after_synthesis(state: GraphState):
-    """
-    Decide if response translation is required.
-    """
 
-    if state.get("output_language") and state.get("output_language") != "en":
+    output_lang = state.get("output_language")
+
+    if output_lang and output_lang not in ["en", "", "string"]:
         return "translation_node"
 
     return END
-
-
-
 
 # Build Graph
 def build_graph():
@@ -80,13 +72,9 @@ def build_graph():
     builder = StateGraph(GraphState)
 
     builder.add_node("workspace_context_node", workspace_context_node)
-
     builder.add_node("language_detection_node", language_detection_node)
-
     builder.add_node("translation_node", translation_node)
-
     builder.add_node("intent_router_node", intent_router_node)
-
     builder.add_node("document_ingestion_node", document_ingestion_node)
 
     builder.add_node("chat_node", chat_node)
@@ -95,16 +83,7 @@ def build_graph():
 
     builder.add_node("synthesizer_node", synthesizer_node)
 
-
     builder.set_entry_point("workspace_context_node")
-
-    
-    # Initial nodes
-    builder.add_edge(
-        "workspace_context_node",
-        "language_detection_node"
-    )
-
 
     builder.add_edge(
         "workspace_context_node",
@@ -135,8 +114,6 @@ def build_graph():
         "intent_router_node"
     )
 
-
-    # Intent Router → Parallel Agents
     builder.add_conditional_edges(
         "intent_router_node",
         route_after_intent,
@@ -147,14 +124,10 @@ def build_graph():
         }
     )
 
-
-    # Agents → Synthesizer
     builder.add_edge("chat_node", "synthesizer_node")
     builder.add_edge("rag_node", "synthesizer_node")
     builder.add_edge("document_analysis_node", "synthesizer_node")
 
-
-    # Synthesizer → Response Translation
     builder.add_conditional_edges(
         "synthesizer_node",
         route_after_synthesis,
@@ -162,6 +135,11 @@ def build_graph():
             "translation_node": "translation_node",
             END: END
         }
+    )
+
+    builder.add_edge(
+        "translation_node",
+        END
     )
 
     return builder.compile()

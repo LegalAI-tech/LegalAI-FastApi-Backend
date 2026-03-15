@@ -6,6 +6,13 @@ from utils.logger import logger
 language_agent = service_registry.language_detection_agent
 
 
+def _sanitize(value):
+    """Remove Swagger placeholder values."""
+    if value in ["string", "", None]:
+        return None
+    return value
+
+
 async def language_detection_node(state: GraphState) -> GraphState:
     """
     Detect input language and infer output language.
@@ -17,8 +24,9 @@ async def language_detection_node(state: GraphState) -> GraphState:
     """
 
     query = state.get("query")
-    input_lang = state.get("input_language")
-    output_lang = state.get("output_language")
+
+    input_lang = _sanitize(state.get("input_language"))
+    output_lang = _sanitize(state.get("output_language"))
 
     try:
 
@@ -38,15 +46,20 @@ async def language_detection_node(state: GraphState) -> GraphState:
         detected_lang = output.get("detected_language")
         inferred_output_lang = output.get("output_language")
 
-        
+
         # Update state
         state["detected_language"] = detected_lang
         state["output_language"] = inferred_output_lang
 
-        # Query translation decision
-        state["use_translation"] = detected_lang != "en"
 
-        
+        # Skip translation if English
+        if detected_lang == "en":
+            state["use_translation"] = False
+            state["translated_query"] = query
+        else:
+            state["use_translation"] = True
+
+
         # Observability
         state.setdefault("agents_used", []).append("language_detection")
 
@@ -75,5 +88,6 @@ async def language_detection_node(state: GraphState) -> GraphState:
         state["detected_language"] = "en"
         state["output_language"] = "en"
         state["use_translation"] = False
+        state["translated_query"] = query
 
         return state

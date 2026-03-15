@@ -18,14 +18,17 @@ async def translation_node(state: GraphState) -> GraphState:
         detected_lang = state.get("detected_language")
         target_lang = state.get("output_language")
 
-        query = state.get("query")
+        query = state.get("translated_query") or state.get("query")
         final_response = state.get("final_response")
 
 
-        # QUERY TRANSLATION (Pre-Agent Stage)
+        # QUERY TRANSLATION (Pre-Agent)
         if query and not state.get("translated_query"):
 
-            if detected_lang and detected_lang != "en":
+            if (
+                detected_lang
+                and detected_lang not in ["en", "", "string"]
+            ):
 
                 logger.info(
                     f"[TranslationNode] Translating query {detected_lang} → en"
@@ -37,7 +40,7 @@ async def translation_node(state: GraphState) -> GraphState:
                     "target_lang": "en"
                 })
 
-                if result["status"] == "success":
+                if result.get("status") == "success":
 
                     translated = result.get("output")
 
@@ -71,10 +74,13 @@ async def translation_node(state: GraphState) -> GraphState:
 
 
         
-        # RESPONSE TRANSLATION (Post-Synthesis Stage)
+        # RESPONSE TRANSLATION
         if final_response and not state.get("translated_response"):
 
-            if target_lang and target_lang != "en":
+            if (
+                target_lang
+                and target_lang not in ["en", "", "string"]
+            ):
 
                 logger.info(
                     f"[TranslationNode] Translating response en → {target_lang}"
@@ -86,7 +92,7 @@ async def translation_node(state: GraphState) -> GraphState:
                     "target_lang": target_lang
                 })
 
-                if result["status"] == "success":
+                if result.get("status") == "success":
 
                     translated = result.get("output")
 
