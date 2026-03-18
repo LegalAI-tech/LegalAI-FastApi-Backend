@@ -62,6 +62,8 @@ class GraphState(TypedDict, total=False):
     # Final Response
     final_response: Optional[str]
 
+    # Execution Control 
+    executed_nodes: Optional[List[str]]
 
     # Observability
     agents_used: Annotated[List[str], add]

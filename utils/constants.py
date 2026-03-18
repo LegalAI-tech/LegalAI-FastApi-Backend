@@ -1,0 +1,11 @@
+# Node Names
+LANGUAGE_NODE = "language_detection_node"
+TRANSLATION_QUERY_NODE = "translation_query_node"
+TRANSLATION_RESPONSE_NODE = "translation_response_node"
+INTENT_ROUTER_NODE = "intent_router_node"
+CHAT_NODE = "chat_node"
+RAG_NODE = "rag_node"
+DOCUMENT_ANALYSIS_NODE = "document_analysis_node"
+SYNTHESIZER_NODE = "synthesizer_node"
+DOCUMENT_INGESTION_NODE = "document_ingestion_node"
+WORKSPACE_CONTEXT_NODE = "workspace_context_node"

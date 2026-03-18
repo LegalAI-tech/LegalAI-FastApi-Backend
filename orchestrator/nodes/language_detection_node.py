@@ -2,6 +2,9 @@ from orchestrator.state import GraphState
 from orchestrator.service_registry import service_registry
 from utils.logger import logger
 
+from utils.graph_utils import is_executed, mark_executed, add_agent, add_trace
+from utils.constants import LANGUAGE_NODE
+
 
 language_agent = service_registry.language_detection_agent
 
@@ -22,6 +25,14 @@ async def language_detection_node(state: GraphState) -> GraphState:
     - output_language
     - use_translation
     """
+
+    NODE_NAME = LANGUAGE_NODE
+
+    # EXECUTION GUARD (CRITICAL)
+    if is_executed(state, NODE_NAME):
+        return state
+
+    mark_executed(state, NODE_NAME)
 
     query = state.get("query")
 
@@ -46,26 +57,23 @@ async def language_detection_node(state: GraphState) -> GraphState:
         detected_lang = output.get("detected_language")
         inferred_output_lang = output.get("output_language")
 
-
         # Update state
         state["detected_language"] = detected_lang
         state["output_language"] = inferred_output_lang
 
-
-        # Skip translation if English
+        # Translation decision
         if detected_lang == "en":
             state["use_translation"] = False
             state["translated_query"] = query
         else:
             state["use_translation"] = True
 
-
-        # Observability
-        state.setdefault("agents_used", []).append("language_detection")
+        # SAFE OBSERVABILITY
+        add_agent(state, "language_detection")
 
         state.setdefault("agent_outputs", {})["language_detection"] = output
 
-        state.setdefault("execution_trace", []).append({
+        add_trace(state, {
             "agent": "language_detection",
             "detected_language": detected_lang,
             "output_language": inferred_output_lang,
@@ -73,7 +81,6 @@ async def language_detection_node(state: GraphState) -> GraphState:
         })
 
         return state
-
 
     except Exception as e:
 

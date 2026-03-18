@@ -1,45 +1,78 @@
 from orchestrator.state import GraphState
 from utils.logger import logger
 
+from utils.graph_utils import is_executed, mark_executed
+from utils.constants import WORKSPACE_CONTEXT_NODE
 
-async def workspace_context_node(state: GraphState) -> GraphState:
+
+async def workspace_context_node(state: GraphState) -> dict:
     """
     Prepares workspace context for agent reasoning.
 
-    This node enables workspace-aware AI for lawyer users.
-    Citizen users simply bypass this logic.
+    - Enables workspace-aware AI for lawyer users
+    - Citizens bypass this logic
     """
 
-    user_role = state.get("user_role")
-    matter_id = state.get("matter_id")
-    workspace_memory = state.get("workspace_memory")
+    NODE_NAME = WORKSPACE_CONTEXT_NODE
+
+    if is_executed(state, NODE_NAME):
+        return {}
+
+    mark_executed(state, NODE_NAME)
 
     try:
 
-        # Lawyer workspace logic
+        user_role = state.get("user_role")
+        matter_id = state.get("matter_id")
+        workspace_memory = state.get("workspace_memory")
+
+        updates = {}
+
+        # Lawyer / Firm Workspace Context
         if user_role in ["LAWYER", "FIRM_MEMBER"] and matter_id:
 
-            logger.info(f"Workspace context detected for matter_id={matter_id}")
+            logger.info(
+                f"[WorkspaceContextNode] Workspace detected for matter_id={matter_id}"
+            )
 
             if workspace_memory:
 
-                logger.debug("Workspace memory injected into reasoning context")
+                logger.debug(
+                    "[WorkspaceContextNode] Workspace memory available"
+                )
+
+                # (Optional future use — pass to agents)
+                updates["workspace_memory"] = workspace_memory
 
             else:
 
-                logger.warning(f"No workspace_memory found for matter_id={matter_id}")
+                logger.warning(
+                    f"[WorkspaceContextNode] No workspace_memory for matter_id={matter_id}"
+                )
 
         else:
 
-            logger.debug("No workspace context (citizen user or general chat)")
+            logger.debug(
+                "[WorkspaceContextNode] No workspace context (citizen/general)"
+            )
+
+
+        # Observability
+        updates.setdefault("execution_trace", []).append({
+            "node": "workspace_context",
+            "user_role": user_role,
+            "has_workspace": bool(matter_id)
+        })
+
+        return updates
 
     except Exception as e:
 
-        logger.error(f"Workspace context node failed: {e}",exc_info=True)
+        logger.error(
+            "[WorkspaceContextNode] Failure",
+            exc_info=True
+        )
 
-        if state.get("errors") is None:
-            state["errors"] = []
-
-        state["errors"].append(str(e))
-
-    return state
+        return {
+            "errors": [str(e)]
+        }

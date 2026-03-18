@@ -1,5 +1,7 @@
+import asyncio
 from typing import Optional, List, Any, Dict
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form, status
+from orchestrator import state
 from pydantic import BaseModel, Field
 import uuid
 
@@ -87,15 +89,15 @@ async def agent_chat(req: AgentChatRequest):
             f"query='{req.query[:50]}...'"
         )
 
-        
-        result = await agent_graph.ainvoke(state)
+
+        result = await asyncio.wait_for(agent_graph.ainvoke(state), timeout=60)
 
         return AgentChatResponse(
-            response=result.get("final_response"),
+            response=result.get("final_response") or "No response generated.",
             session_id=session_id,
-            agents_used=result.get("agents_used"),
-            execution_trace=result.get("execution_trace"),
-            agent_outputs=result.get("agent_outputs"),
+            agents_used=result.get("agents_used") or [],
+            execution_trace=result.get("execution_trace") or [],
+            agent_outputs=result.get("agent_outputs") or {},
             language_info={
                 "detected_language": result.get("detected_language"),
                 "translated_query": result.get("translated_query"),
@@ -152,11 +154,11 @@ async def upload_and_chat(
         return UploadAndChatResponse(
             document_id=result.get("ingested_document_id"),
             storage_url=storage_url,
-            response=result.get("final_response"),
+            response=result.get("final_response") or "No response generated.",
             session_id=session_id,
-            agents_used=result.get("agents_used"),
-            execution_trace=result.get("execution_trace"),
-            agent_outputs=result.get("agent_outputs"),
+            agents_used=result.get("agents_used") or [],
+            execution_trace=result.get("execution_trace") or [],
+            agent_outputs=result.get("agent_outputs") or {},
             language_info={
                 "detected_language": result.get("detected_language"),
                 "translated_query": result.get("translated_query"),
