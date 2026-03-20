@@ -4,6 +4,18 @@ from utils.graph_utils import is_executed
 from utils.constants import WORKSPACE_CONTEXT_NODE
 
 
+def _sanitize_matter_id(value):
+    if value is None:
+        return None
+
+    value_str = str(value).strip()
+
+    if value_str.lower() in {"", "string", "none", "null"}:
+        return None
+
+    return value_str
+
+
 async def workspace_context_node(state: GraphState) -> dict:
 
     NODE_NAME = WORKSPACE_CONTEXT_NODE
@@ -14,12 +26,16 @@ async def workspace_context_node(state: GraphState) -> dict:
     try:
 
         user_role = state.get("user_role")
-        matter_id = state.get("matter_id")
+        matter_id = _sanitize_matter_id(state.get("matter_id"))
         workspace_memory = state.get("workspace_memory")
 
         updates = {}
 
-        if user_role in {"LAWYER", "FIRM_MEMBER"} and matter_id:
+        has_workspace = (
+            user_role in {"LAWYER", "FIRM_MEMBER"} and matter_id is not None
+        )
+
+        if has_workspace:
 
             logger.info(
                 f"[WorkspaceContextNode] Workspace detected for matter_id={matter_id}"
@@ -45,7 +61,7 @@ async def workspace_context_node(state: GraphState) -> dict:
             "node": NODE_NAME,
             "status": "completed",
             "user_role": user_role,
-            "has_workspace": bool(matter_id)
+            "has_workspace": has_workspace
         }]
 
         return updates

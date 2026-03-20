@@ -84,7 +84,7 @@ async def rag_node(state: GraphState) -> dict:
                 }]
             }
 
-        error_msg = result.get("error", "RAG failed")
+        error_msg = result.get("answer") or f"RAG failed with status: {result.get('status')}"
         logger.warning(f"[RagNode] Agent failed: {error_msg}")
 
         return {

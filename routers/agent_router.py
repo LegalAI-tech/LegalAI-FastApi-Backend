@@ -1,7 +1,6 @@
 import asyncio
 from typing import Optional, List, Any, Dict
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form, status
-from orchestrator import state
 from pydantic import BaseModel, Field
 import uuid
 
@@ -105,10 +104,19 @@ async def agent_chat(req: AgentChatRequest):
             }
         )
 
+    except asyncio.TimeoutError:
+ 
+        logger.error("Agent chat timed out")
+ 
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="The agent took too long to respond. Please try again."
+        )
+ 
     except Exception as e:
-
+ 
         logger.error(f"Agent chat error: {e}", exc_info=True)
-
+ 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="The agent encountered an internal error."
@@ -166,11 +174,21 @@ async def upload_and_chat(
             }
         )
 
+    except asyncio.TimeoutError:
+ 
+        logger.error("Upload and chat timed out")
+ 
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="The request took too long to process. Please try again."
+        )
+ 
     except Exception as e:
-
+ 
         logger.error(f"Upload and chat error: {e}", exc_info=True)
-
+ 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Upload and chat failed."
         )
+ 

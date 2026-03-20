@@ -77,7 +77,7 @@ async def document_analysis_node(state: GraphState) -> dict:
                 }]
             }
 
-        error_msg = result.get("error", "Analysis failed")
+        error_msg = result.get("analysis") or f"Analysis failed with status: {result.get('status')}"
         logger.warning(f"[DocumentAnalysisNode] Agent failed: {error_msg}")
 
         fallback = (

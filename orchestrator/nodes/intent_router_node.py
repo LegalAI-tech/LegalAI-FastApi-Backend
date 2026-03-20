@@ -12,7 +12,7 @@ LLM_ROUTE_TIMEOUT = 10.0
 
 
 def _sanitize(value):
-    if not value or str(value).strip().lower() == "string":
+    if not value or str(value).strip().lower() in {"", "string", "none", "null"}:
         return None
     return str(value).strip()
 
@@ -87,11 +87,8 @@ Return:
     try:
         raw = await asyncio.wait_for(llm_generate(prompt), timeout=LLM_ROUTE_TIMEOUT)
         data = json.loads(raw)
-    except asyncio.TimeoutError:
-        logger.warning("[IntentRouterNode] LLM route timed out, using chat fallback")
-        data = {}
     except Exception as e:
-        logger.warning(f"[IntentRouterNode] LLM route failed: {e}, using chat fallback")
+        logger.warning(f"[IntentRouterNode] LLM route failed: {e}, using fallback")
         data = {}
 
     return {
@@ -141,36 +138,24 @@ async def intent_router_node(state: GraphState) -> dict:
         storage_url = _sanitize(state.get("storage_url"))
         has_document = bool(document_id)
 
-        # ── STRICT: Upload → document analysis only ───────────────────────────
-        if storage_url:
-            return _build_updates(
-                node_name=NODE_NAME,
-                use_chat=False,
-                use_rag=False,
-                use_document_analysis=True,
-                use_web=False,
-                decision="upload_document_analysis"
-            )
-
-        # ── Keyword detection ─────────────────────────────────────────────────
+        # Keywords 
         chat_keywords = ["explain", "what", "define", "meaning", "difference"]
-        rag_keywords  = ["clause", "section", "term", "penalty", "liability", "agreement"]
-        doc_keywords  = ["summary", "summarize", "analyze", "overview", "key points"]
+        doc_keywords  = ["summary", "summarize", "analyse", "analyze", "overview", "key points"]
         web_keywords  = ["latest", "recent", "news", "today", "current", "update"]
 
         kw_chat = _contains(lowered, chat_keywords)
-        kw_rag  = _contains(lowered, rag_keywords)
         kw_doc  = _contains(lowered, doc_keywords)
         kw_web  = _contains(lowered, web_keywords)
 
-        # ── DOCUMENT CONTEXT ──────────────────────────────────────────────────
-        # RAG is the default/fallback whenever a document is present
-        if has_document:
-
+        # UPLOAD PATH 
+        # Document just uploaded — route based on what user actually asked.
+        # Do NOT force document_analysis unless user explicitly asked for it.
+        # RAG is the default for uploaded documents.
+        if storage_url:
             use_document_analysis = kw_doc
-            use_rag  = kw_rag or not any([kw_doc, kw_chat, kw_web])
-            use_chat = kw_chat or kw_web
-            use_web  = kw_web
+            use_rag               = not kw_doc        
+            use_chat              = kw_chat and not kw_doc
+            use_web               = kw_web
 
             return _build_updates(
                 node_name=NODE_NAME,
@@ -178,10 +163,30 @@ async def intent_router_node(state: GraphState) -> dict:
                 use_rag=use_rag,
                 use_document_analysis=use_document_analysis,
                 use_web=use_web,
-                decision="document_context"
+                decision="upload_routing"
             )
 
-        # ── GENERAL CONTEXT ───────────────────────────────────────────────────
+        # DOCUMENT CONTEXT 
+        # Document already ingested from a prior turn.
+        # RAG is always the default — it answers from the document.
+        # Document analysis only when user explicitly asks for summary/overview.
+        # Chat assists only when query is explanatory in nature.
+        if has_document:
+            use_rag               = True
+            use_document_analysis = kw_doc
+            use_chat              = kw_chat and not kw_doc
+            use_web               = kw_web
+
+            return _build_updates(
+                node_name=NODE_NAME,
+                use_chat=use_chat,
+                use_rag=use_rag,
+                use_document_analysis=use_document_analysis,
+                use_web=use_web,
+                decision="document_rag_default"
+            )
+
+        # GENERAL CONTEXT 
         use_chat = False
         use_rag  = False
         use_document_analysis = False
@@ -204,7 +209,7 @@ async def intent_router_node(state: GraphState) -> dict:
                 decision="keyword_routing"
             )
 
-        # ── LLM FALLBACK ──────────────────────────────────────────────────────
+        # LLM FALLBACK 
         llm_flags = await _llm_route(query, has_document=False)
 
         use_chat = llm_flags.get("use_chat", True)
@@ -221,8 +226,7 @@ async def intent_router_node(state: GraphState) -> dict:
             use_rag=use_rag,
             use_document_analysis=use_document_analysis,
             use_web=use_web,
-            decision="llm_fallback",
-            extra_trace={"source": "llm"}
+            decision="llm_fallback"
         )
 
     except Exception as e:
