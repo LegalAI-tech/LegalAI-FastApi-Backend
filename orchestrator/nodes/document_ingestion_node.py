@@ -2,43 +2,54 @@ from orchestrator.state import GraphState
 from services.rag_service import rag_service
 from utils.logger import logger
 
-from utils.graph_utils import is_executed, mark_executed
+from utils.graph_utils import is_executed
 from utils.constants import DOCUMENT_INGESTION_NODE
 
 
 def _sanitize(value):
-    """Remove Swagger placeholder values."""
-    if value in ["string", "", None]:
+    if not value or str(value).strip().lower() == "string":
         return None
-    return value
+    return str(value).strip()
 
 
 async def document_ingestion_node(state: GraphState) -> dict:
-    """
-    Handles document ingestion when a new document is uploaded.
-
-    Converts:
-        storage_url → document_id
-    """
 
     NODE_NAME = DOCUMENT_INGESTION_NODE
 
     if is_executed(state, NODE_NAME):
-        return {}
-
-    mark_executed(state, NODE_NAME)
+        return {
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "already_executed"
+            }]
+        }
 
     storage_url = _sanitize(state.get("storage_url"))
     filename = state.get("filename")
 
     if not storage_url:
-        return {}
+        return {
+            "executed_nodes": {NODE_NAME},
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "no_storage_url"
+            }]
+        }
 
     if state.get("document_id"):
-        logger.info("[DocumentIngestionNode] Document already ingested")
-        return {}
+        return {
+            "executed_nodes": {NODE_NAME},
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "document_already_ingested"
+            }]
+        }
 
     try:
+
         logger.info(
             f"[DocumentIngestionNode] Starting ingestion for '{filename}'"
         )
@@ -48,35 +59,41 @@ async def document_ingestion_node(state: GraphState) -> dict:
             filename=filename or "uploaded_document"
         )
 
-        logger.info(
-            f"[DocumentIngestionNode] Ingestion completed. document_id={document_id}"
-        )
+        if not document_id:
+            raise RuntimeError("Document ingestion failed: empty document_id")
+        
+        logger.info(f"[DocumentIngestionNode] Ingestion completed. document_id={document_id}")
 
-        updates = {
+        return {
             "document_id": document_id,
-            "ingested_document_id": document_id
+            "ingested_document_id": document_id,
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["document_ingestion"],
+            "agent_outputs": {
+                "document_ingestion": {
+                    "document_id": document_id,
+                    "filename": filename
+                }
+            },
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "completed",
+                "document_id": document_id,
+                "filename": filename
+            }]
         }
-
-        # Observability 
-        updates.setdefault("agents_used", []).append("document_ingestion")
-
-        updates.setdefault("agent_outputs", {})[
-            "document_ingestion"
-        ] = {
-            "document_id": document_id,
-            "filename": filename
-        }
-
-        updates.setdefault("execution_trace", []).append({
-            "node": "document_ingestion",
-            "document_id": document_id
-        })
-
-        return updates
 
     except Exception as e:
+
         logger.error("[DocumentIngestionNode] Failure", exc_info=True)
 
         return {
-            "errors": [str(e)]
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["document_ingestion"],
+            "errors": [str(e)],
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "failed",
+                "error": str(e)
+            }]
         }

@@ -2,42 +2,62 @@ from orchestrator.state import GraphState
 from orchestrator.service_registry import service_registry
 from utils.logger import logger
 
-from utils.graph_utils import is_executed, mark_executed, add_agent, add_trace
+from utils.graph_utils import is_executed
 from utils.constants import TRANSLATION_RESPONSE_NODE
 
 
 translation_agent = service_registry.translation_agent
 
 
-async def translation_response_node(state: GraphState) -> GraphState:
-    """
-    Translate final response → target language
-    """
+async def translation_response_node(state: GraphState) -> dict:
 
     NODE_NAME = TRANSLATION_RESPONSE_NODE
 
     if is_executed(state, NODE_NAME):
-        return state
+        return {
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "already_executed"
+            }]
+        }
 
-    mark_executed(state, NODE_NAME)
+    final_response = state.get("final_response")
+    target_lang = (state.get("output_language") or "").lower()
+
+    if not final_response:
+        return {
+            "executed_nodes": {NODE_NAME},
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "no_final_response"
+            }]
+        }
+
+    if state.get("translated_response"):
+        return {
+            "executed_nodes": {NODE_NAME},
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "already_translated"
+            }]
+        }
+
+    if not target_lang or target_lang == "en":
+        return {
+            "translated_response": final_response,
+            "final_response": final_response,
+            "executed_nodes": {NODE_NAME},
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "target_is_english"
+            }]
+        }
 
     try:
-
-        target_lang = state.get("output_language")
-        final_response = state.get("final_response")
-
-        # Nothing to translate
-        if not final_response:
-            return state
-
-        # Already translated
-        if state.get("translated_response"):
-            return state
-
-        # Skip if English
-        if not target_lang or target_lang in ["en", "", "string"]:
-            state["translated_response"] = final_response
-            return state
 
         logger.info(
             f"[TranslationResponseNode] Translating en → {target_lang}"
@@ -49,34 +69,44 @@ async def translation_response_node(state: GraphState) -> GraphState:
             "target_lang": target_lang
         })
 
-        if result.get("status") == "success":
-            translated = result.get("output")
-            state["translated_response"] = translated
-            state["final_response"] = translated
-        else:
-            logger.warning("Response translation failed, using English")
-            state["translated_response"] = final_response
+        success = result.get("status") == "success"
 
-        # Observability
-        add_agent(state, "translation")
+        translated = result.get("output") if success else None
 
-        state.setdefault("agent_outputs", {})[
-            "response_translation"
-        ] = result
+        if not translated:
+            translated = final_response
+            success = False
 
-        add_trace(state, {
-            "agent": "translation",
-            "stage": "response_translation",
-            "source": "en",
-            "target": target_lang
-        })
-
-        return state
+        return {
+            "translated_response": translated,
+            "final_response": translated,
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["translation"],
+            "agent_outputs": {
+                "translation_response": result
+            },
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "completed" if success else "fallback",
+                "source_lang": "en",
+                "target_lang": target_lang,
+                "success": success
+            }]
+        }
 
     except Exception as e:
 
         logger.error("[TranslationResponseNode] Failure", exc_info=True)
 
-        state.setdefault("errors", []).append(str(e))
-
-        return state
+        return {
+            "translated_response": final_response,
+            "final_response": final_response,
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["translation"],
+            "errors": [str(e)],
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "failed",
+                "error": str(e)
+            }]
+        }

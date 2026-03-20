@@ -2,38 +2,65 @@ from orchestrator.state import GraphState
 from orchestrator.service_registry import service_registry
 from utils.logger import logger
 
-from utils.graph_utils import is_executed, mark_executed, add_agent, add_trace
+from utils.graph_utils import is_executed
 from utils.constants import TRANSLATION_QUERY_NODE
 
 
 translation_agent = service_registry.translation_agent
 
 
-async def translation_query_node(state: GraphState) -> GraphState:
-    """
-    Translate input query → English (if needed)
-    """
+async def translation_query_node(state: GraphState) -> dict:
 
     NODE_NAME = TRANSLATION_QUERY_NODE
 
+    # Skip if already executed
     if is_executed(state, NODE_NAME):
-        return state
+        return {
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "already_executed"
+            }]
+        }
 
-    mark_executed(state, NODE_NAME)
+    query = state.get("query")
+    detected_lang = state.get("detected_language")
+
+    # Skip if query missing
+    if not query:
+        return {
+            "executed_nodes": {NODE_NAME},
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "empty_query"
+            }]
+        }
+
+    # Skip if already translated
+    if state.get("translated_query"):
+        return {
+            "executed_nodes": {NODE_NAME},
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "already_translated"
+            }]
+        }
+
+    # Skip if English (no translation needed)
+    if not detected_lang or detected_lang == "en":
+        return {
+            "translated_query": query,
+            "executed_nodes": {NODE_NAME},
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "source_is_english"
+            }]
+        }
 
     try:
-
-        detected_lang = state.get("detected_language")
-        query = state.get("query")
-
-        # Already translated
-        if state.get("translated_query"):
-            return state
-
-        # Skip if English
-        if not detected_lang or detected_lang in ["en", "", "string"]:
-            state["translated_query"] = query
-            return state
 
         logger.info(
             f"[TranslationQueryNode] Translating {detected_lang} → en"
@@ -45,35 +72,43 @@ async def translation_query_node(state: GraphState) -> GraphState:
             "target_lang": "en"
         })
 
-        if result.get("status") == "success":
-            state["translated_query"] = result.get("output")
-        else:
-            logger.warning("Query translation failed, using original")
-            state["translated_query"] = query
+        success = result.get("status") == "success"
 
-        # Observability
-        add_agent(state, "translation")
+        if not success:
+            logger.warning(
+                "[TranslationQueryNode] Translation failed, using original query"
+            )
 
-        state.setdefault("agent_outputs", {})[
-            "query_translation"
-        ] = result
+        translated_query = result.get("output") if success else query
 
-        add_trace(state, {
-            "agent": "translation",
-            "stage": "query_translation",
-            "source": detected_lang,
-            "target": "en"
-        })
-
-        return state
+        return {
+            "translated_query": translated_query,
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["translation"],
+            "agent_outputs": {
+                "translation_query": result
+            },
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "completed" if success else "fallback",
+                "source_lang": detected_lang,
+                "target_lang": "en",
+                "success": success
+            }]
+        }
 
     except Exception as e:
 
         logger.error("[TranslationQueryNode] Failure", exc_info=True)
 
-        state.setdefault("errors", []).append(str(e))
-
-        # fallback
-        state["translated_query"] = state.get("query")
-
-        return state
+        return {
+            "translated_query": query,
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["translation"],
+            "errors": [str(e)],
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "failed",
+                "error": str(e)
+            }]
+        }

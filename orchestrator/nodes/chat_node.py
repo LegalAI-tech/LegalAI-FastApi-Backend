@@ -2,7 +2,7 @@ from orchestrator.state import GraphState
 from orchestrator.service_registry import service_registry
 from utils.logger import logger
 
-from utils.graph_utils import is_executed, mark_executed
+from utils.graph_utils import is_executed
 from utils.constants import CHAT_NODE
 
 
@@ -10,10 +10,6 @@ chat_agent = service_registry.general_chat_agent
 
 
 async def chat_node(state: GraphState) -> dict:
-    """
-    Executes GeneralChatAgent safely.
-    Returns partial updates (LangGraph-compatible).
-    """
 
     NODE_NAME = CHAT_NODE
 
@@ -21,14 +17,29 @@ async def chat_node(state: GraphState) -> dict:
         return {}
 
     if is_executed(state, NODE_NAME):
-        return {}
+        return {
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "already_executed"
+            }]
+        }
 
-    mark_executed(state, NODE_NAME)
+    query = state.get("translated_query") or state.get("query")
+
+    if not query:
+        return {
+            "executed_nodes": {NODE_NAME},
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "empty_query"
+            }]
+        }
 
     try:
-        logger.info("[ChatNode] Executing general chat agent")
 
-        query = state.get("translated_query") or state.get("query")
+        logger.info("[ChatNode] Executing general chat agent")
 
         result = await chat_agent.run({
             "query": query,
@@ -36,50 +47,78 @@ async def chat_node(state: GraphState) -> dict:
             "previous_summary": state.get("previous_summary")
         })
 
-        updates = {}
+        if not result:
+            raise RuntimeError("Chat agent returned no result")
 
-        
-        # ✅ Handle success
-        if result.get("status") == "success":
+        success = result.get("status") == "success"
 
-            updates["chat_response"] = result.get("response")
+        if success:
 
-            if result.get("updated_summary"):
-                updates["updated_summary"] = result.get("updated_summary")
+            response = result.get("response")
 
-        
-        # Handle failure 
-        else:
+            if not response:
+                raise RuntimeError("Chat agent returned empty response")
+            
+            summary = result.get("updated_summary")
 
-            error_msg = result.get("error", "Unknown error")
+            return {
+                "chat_response": response,
+                **({"updated_summary": summary} if summary else {}),
+                "executed_nodes": {NODE_NAME},
+                "agents_used": ["general_chat_agent"],
+                "agent_outputs": {
+                    "general_chat_agent": {
+                        "response": response,
+                        "updated_summary": summary
+                    }
+                },
+                "execution_trace": [{
+                    "node": NODE_NAME,
+                    "status": "completed"
+                }]
+            }
 
-            logger.warning(f"[ChatNode] Agent failed: {error_msg}")
+        error_msg = result.get("error", "Unknown error")
+        logger.warning(f"[ChatNode] Agent failed: {error_msg}")
 
-            updates["errors"] = [error_msg]
+        fallback = "I'm currently facing high load. Please try again in a moment."
 
-            # Fallback response 
-            updates["chat_response"] = (
-                "I'm currently facing high load. Please try again in a moment."
-            )
-
-        
-        # Observability 
-        updates.setdefault("agents_used", []).append("general_chat_agent")
-
-        updates.setdefault("agent_outputs", {})["general_chat_agent"] = result
-
-        updates.setdefault("execution_trace", []).append({
-            "agent": "general_chat_agent",
-            "status": result.get("status")
-        })
-
-        return updates
+        return {
+            "chat_response": fallback,
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["general_chat_agent"],
+            "agent_outputs": {
+                "general_chat_agent": {
+                    "response": fallback
+                }
+            },
+            "errors": [error_msg],
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "fallback",
+                "error": error_msg
+            }]
+        }
 
     except Exception as e:
 
         logger.error("[ChatNode] Failure", exc_info=True)
 
+        fallback = "Something went wrong. Please try again."
+
         return {
+            "chat_response": fallback,
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["general_chat_agent"],
+            "agent_outputs": {
+                "general_chat_agent": {
+                    "response": fallback
+                }
+            },
             "errors": [str(e)],
-            "chat_response": "Something went wrong. Please try again."
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "failed",
+                "error": str(e)
+            }]
         }

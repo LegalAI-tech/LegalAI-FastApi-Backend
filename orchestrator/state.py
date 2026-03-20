@@ -1,6 +1,15 @@
-from typing import TypedDict, Optional, List, Dict, Any
+from typing import TypedDict, Optional, List, Dict, Any, Set
 from typing_extensions import Annotated
 from operator import add
+
+
+def merge_dicts(a: Optional[Dict[str, Any]], b: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    return {**(a or {}), **(b or {})}
+
+
+def merge_sets(a: Optional[Set[str]], b: Optional[Set[str]]) -> Set[str]:
+    return (a or set()) | (b or set())
+
 
 class GraphState(TypedDict, total=False):
 
@@ -15,7 +24,6 @@ class GraphState(TypedDict, total=False):
     input_language: Optional[str]
     output_language: Optional[str]
 
-
     # Memory Context
     conversation_id: Optional[str]
     conversation_type: Optional[str]
@@ -28,12 +36,10 @@ class GraphState(TypedDict, total=False):
     matter_id: Optional[str]
     workspace_memory: Optional[Dict[str, Any]]
 
-
     # Language Processing
     detected_language: Optional[str]
     translated_query: Optional[str]
     translated_response: Optional[str]
-
 
     # Intent Routing
     use_chat: Optional[bool]
@@ -41,7 +47,6 @@ class GraphState(TypedDict, total=False):
     use_document_analysis: Optional[bool]
     use_web: Optional[bool]
     use_translation: Optional[bool]
-
 
     # Agent Outputs
     chat_response: Optional[str]
@@ -54,20 +59,18 @@ class GraphState(TypedDict, total=False):
 
     web_results: Optional[str]
 
-
     # RAG Ingestion
     ingested_document_id: Optional[str]
-
 
     # Final Response
     final_response: Optional[str]
 
-    # Execution Control 
-    executed_nodes: Optional[List[str]]
+    # Execution Control
+    executed_nodes: Annotated[Set[str], merge_sets]
 
     # Observability
     agents_used: Annotated[List[str], add]
     execution_trace: Annotated[List[Dict[str, Any]], add]
-    agent_outputs: Optional[Dict[str, Any]]
+    agent_outputs: Annotated[Dict[str, Any], merge_dicts]
 
     errors: Annotated[List[str], add]

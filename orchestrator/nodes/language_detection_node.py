@@ -2,7 +2,7 @@ from orchestrator.state import GraphState
 from orchestrator.service_registry import service_registry
 from utils.logger import logger
 
-from utils.graph_utils import is_executed, mark_executed, add_agent, add_trace
+from utils.graph_utils import is_executed
 from utils.constants import LANGUAGE_NODE
 
 
@@ -10,31 +10,34 @@ language_agent = service_registry.language_detection_agent
 
 
 def _sanitize(value):
-    """Remove Swagger placeholder values."""
-    if value in ["string", "", None]:
+    if not value or str(value).strip().lower() == "string":
         return None
-    return value
+    return str(value).strip().lower()
 
 
-async def language_detection_node(state: GraphState) -> GraphState:
-    """
-    Detect input language and infer output language.
-
-    Updates:
-    - detected_language
-    - output_language
-    - use_translation
-    """
+async def language_detection_node(state: GraphState) -> dict:
 
     NODE_NAME = LANGUAGE_NODE
 
-    # EXECUTION GUARD (CRITICAL)
     if is_executed(state, NODE_NAME):
-        return state
-
-    mark_executed(state, NODE_NAME)
+        return {
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "already_executed"
+            }]
+        }
 
     query = state.get("query")
+    if not query:
+        return {
+            "executed_nodes": {NODE_NAME},
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "empty_query"
+            }]
+        }
 
     input_lang = _sanitize(state.get("input_language"))
     output_lang = _sanitize(state.get("output_language"))
@@ -57,44 +60,50 @@ async def language_detection_node(state: GraphState) -> GraphState:
         detected_lang = output.get("detected_language")
         inferred_output_lang = output.get("output_language")
 
-        # Update state
-        state["detected_language"] = detected_lang
-        state["output_language"] = inferred_output_lang
+        final_output_lang = inferred_output_lang or output_lang
 
-        # Translation decision
-        if detected_lang == "en":
-            state["use_translation"] = False
-            state["translated_query"] = query
-        else:
-            state["use_translation"] = True
+        use_translation = (
+            detected_lang
+            and final_output_lang
+            and detected_lang != final_output_lang
+        )
 
-        # SAFE OBSERVABILITY
-        add_agent(state, "language_detection")
-
-        state.setdefault("agent_outputs", {})["language_detection"] = output
-
-        add_trace(state, {
-            "agent": "language_detection",
+        updates = {
             "detected_language": detected_lang,
-            "output_language": inferred_output_lang,
-            "use_translation": state["use_translation"]
-        })
+            "output_language": final_output_lang,
+            "use_translation": use_translation,
+            "translated_query": query if not use_translation else None,
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["language_detection"],
+            "agent_outputs": {
+                "language_detection": output
+            },
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "completed",
+                "detected_language": detected_lang,
+                "output_language": final_output_lang,
+                "use_translation": use_translation
+            }]
+        }
 
-        return state
+        return updates
 
     except Exception as e:
 
-        logger.error(
-            "[LanguageDetectionNode] Failure",
-            exc_info=True
-        )
+        logger.error("[LanguageDetectionNode] Failure", exc_info=True)
 
-        state.setdefault("errors", []).append(str(e))
-
-        # Safe fallback
-        state["detected_language"] = "en"
-        state["output_language"] = "en"
-        state["use_translation"] = False
-        state["translated_query"] = query
-
-        return state
+        return {
+            "detected_language": "en",
+            "output_language": "en",
+            "use_translation": False,
+            "translated_query": query,
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["language_detection"],
+            "errors": [str(e)],
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "failed",
+                "error": str(e)
+            }]
+        }

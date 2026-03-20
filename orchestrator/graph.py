@@ -12,10 +12,13 @@ from orchestrator.nodes.document_ingestion_node import document_ingestion_node
 from orchestrator.nodes.chat_node import chat_node
 from orchestrator.nodes.rag_node import rag_node
 from orchestrator.nodes.document_analysis_node import document_analysis_node
+from orchestrator.nodes.aggregator_node import aggregator_node   # ✅ NEW
 from orchestrator.nodes.synthesizer_node import synthesizer_node
 
 
+
 # Routing Functions
+
 def route_after_language_detection(state: GraphState):
 
     storage_url = state.get("storage_url")
@@ -67,7 +70,10 @@ def route_after_synthesis(state: GraphState):
 
     return END
 
+
+
 # Build Graph
+
 def build_graph():
 
     builder = StateGraph(GraphState)
@@ -84,18 +90,16 @@ def build_graph():
     builder.add_node("rag_node", rag_node)
     builder.add_node("document_analysis_node", document_analysis_node)
 
+    builder.add_node("aggregator_node", aggregator_node)  
     builder.add_node("synthesizer_node", synthesizer_node)
 
     # Entry
     builder.set_entry_point("workspace_context_node")
 
     # Initial Flow
-    builder.add_edge(
-        "workspace_context_node",
-        "language_detection_node"
-    )
+    builder.add_edge("workspace_context_node", "language_detection_node")
 
-    # Language Detection → Query Translation / Ingestion / Intent
+    # Language Detection Routing
     builder.add_conditional_edges(
         "language_detection_node",
         route_after_language_detection,
@@ -106,7 +110,7 @@ def build_graph():
         }
     )
 
-    # Query Translation → Ingestion / Intent
+    # Translation Routing
     builder.add_conditional_edges(
         "translation_query_node",
         route_after_translation_query,
@@ -117,10 +121,7 @@ def build_graph():
     )
 
     # Ingestion → Intent
-    builder.add_edge(
-        "document_ingestion_node",
-        "intent_router_node"
-    )
+    builder.add_edge("document_ingestion_node", "intent_router_node")
 
     # Intent → Parallel Agents
     builder.add_conditional_edges(
@@ -133,12 +134,15 @@ def build_graph():
         }
     )
 
-    # Agents → Synthesizer
-    builder.add_edge("chat_node", "synthesizer_node")
-    builder.add_edge("rag_node", "synthesizer_node")
-    builder.add_edge("document_analysis_node", "synthesizer_node")
+    # Agents → Aggregator 
+    builder.add_edge("chat_node", "aggregator_node")
+    builder.add_edge("rag_node", "aggregator_node")
+    builder.add_edge("document_analysis_node", "aggregator_node")
 
-    # Synthesizer → Response Translation / END
+    # Aggregator → Synthesizer
+    builder.add_edge("aggregator_node", "synthesizer_node")
+
+    # Synthesizer → Translation / END
     builder.add_conditional_edges(
         "synthesizer_node",
         route_after_synthesis,
@@ -148,11 +152,8 @@ def build_graph():
         }
     )
 
-    # Final translation → END
-    builder.add_edge(
-        "translation_response_node",
-        END
-    )
+    # Final
+    builder.add_edge("translation_response_node", END)
 
     return builder.compile()
 

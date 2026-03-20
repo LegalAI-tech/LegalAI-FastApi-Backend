@@ -2,48 +2,59 @@ from orchestrator.state import GraphState
 from utils.logger import logger
 from utils.llm_service import llm_generate
 
-from utils.graph_utils import is_executed, mark_executed
+from utils.graph_utils import is_executed
 from utils.constants import SYNTHESIZER_NODE
 
 
 async def synthesizer_node(state: GraphState) -> dict:
-    """
-    Hybrid synthesizer:
-    - Rule-based when single source
-    - LLM synthesis when multiple sources
-    """
 
     NODE_NAME = SYNTHESIZER_NODE
 
     if is_executed(state, NODE_NAME):
-        return {}
+        return {
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "already_executed"
+            }]
+        }
 
-    mark_executed(state, NODE_NAME)
+    query = state.get("translated_query") or state.get("query")
 
     try:
 
-        query = state.get("translated_query") or state.get("query")
-
-        chat = state.get("chat_response")
-        rag = state.get("rag_answer")
+        chat     = state.get("chat_response")
+        rag      = state.get("rag_answer")
         rag_sources = state.get("rag_sources")
         analysis = state.get("document_analysis")
-        web = state.get("web_results")
+        web      = state.get("web_results")
 
-        updates = {}
-
-        # Determine active sources
-        sources = {
-            "chat": chat,
-            "rag": rag,
-            "analysis": analysis,
-            "web": web
+        active_sources = {
+            k: v for k, v in {
+                "chat": chat,
+                "rag": rag,
+                "analysis": analysis,
+                "web": web
+            }.items() if v
         }
 
-        active_sources = {k: v for k, v in sources.items() if v}
+        # ── No sources ────────────────────────────────────────────────────────
+        if not active_sources:
+            return {
+                "final_response": (
+                    "I'm unable to generate a response at the moment. "
+                    "Please try again."
+                ),
+                "executed_nodes": {NODE_NAME},
+                "agents_used": ["synthesizer"],
+                "execution_trace": [{
+                    "node": NODE_NAME,
+                    "status": "completed",
+                    "mode": "empty"
+                }]
+            }
 
-
-        # Case 1: Single source (fast path)
+        # ── Single source ─────────────────────────────────────────────────────
         if len(active_sources) == 1:
 
             key = next(iter(active_sources))
@@ -52,93 +63,107 @@ async def synthesizer_node(state: GraphState) -> dict:
             if key == "rag" and rag_sources:
                 final_response += f"\n\nSources:\n{rag_sources}"
 
-            updates["final_response"] = final_response
+            return {
+                "final_response": final_response,
+                "executed_nodes": {NODE_NAME},
+                "agents_used": ["synthesizer"],
+                "execution_trace": [{
+                    "node": NODE_NAME,
+                    "status": "completed",
+                    "mode": "passthrough",
+                    "source": key
+                }]
+            }
 
-            updates.setdefault("execution_trace", []).append({
-                "node": "synthesizer",
-                "mode": "rule_based",
-                "source": key
-            })
-
-            return updates
-
-        #  Case 2: No sources (edge case)
-        if not active_sources:
-
-            updates["final_response"] = (
-                "I'm unable to generate a response at the moment. Please try again."
-            )
-
-            updates.setdefault("execution_trace", []).append({
-                "node": "synthesizer",
-                "mode": "empty"
-            })
-
-            return updates
-
-        # Case 3: Multiple sources → LLM
+        # ── Multi-source — LLM synthesis ──────────────────────────────────────
         logger.info("[SynthesizerNode] Running LLM synthesis")
+
+        mode = "llm"
 
         try:
 
             prompt = f"""
 You are a professional Indian legal AI assistant.
 
-Combine the following outputs into a single coherent response.
+Generate ONE final answer using multiple sources.
 
 User Query:
 {query}
 
-Chat Output:
+[Chat]
 {chat or ""}
 
-RAG Answer:
+[RAG]
 {rag or ""}
 
-Document Analysis:
+[Document Analysis]
 {analysis or ""}
 
-Web Info:
+[Web]
 {web or ""}
 
 Rules:
-- Prioritize document-grounded answers
-- Do NOT hallucinate
-- Keep response clear and structured
+- Remove duplicates
+- Prioritize: Document > RAG > Web > Chat
+- Be concise and structured
+- Do not mention sources
+
+Final Answer:
 """
 
-            synthesized = await llm_generate(prompt)
+            final_response = (await llm_generate(prompt)).strip()
 
-            final_response = synthesized.strip()
+            if not final_response:
+                raise RuntimeError("LLM returned empty response")
 
         except Exception as llm_error:
 
             logger.warning(
-                f"[SynthesizerNode] LLM failed → fallback: {llm_error}"
+                f"[SynthesizerNode] LLM failed, using rule-based fallback: {llm_error}"
             )
 
-            # Fallback: simple merge
-            final_response = "\n\n".join(active_sources.values())
+            # Priority-ordered concatenation fallback
+            parts = []
+            if analysis:
+                parts.append(analysis)
+            if rag:
+                parts.append(rag)
+            if web:
+                parts.append(web)
+            if chat:
+                parts.append(chat)
 
-        # Attach sources if available
+            final_response = "\n\n".join(parts)
+            mode = "fallback"
+
         if rag_sources:
-            final_response += f"\n\nSources:\n{rag_sources}"
+            sources_text = "\n".join(rag_sources) if isinstance(rag_sources, list) else str(rag_sources)
+            final_response += f"\n\nSources:\n{sources_text}"
 
-        updates["final_response"] = final_response
-
-        updates.setdefault("execution_trace", []).append({
-            "node": "synthesizer",
-            "mode": "llm" if len(active_sources) > 1 else "fallback",
-            "sources_used": list(active_sources.keys())
-        })
-
-        return updates
+        return {
+            "final_response": final_response,
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["synthesizer"],
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "completed",
+                "mode": mode,
+                "sources_used": list(active_sources.keys())
+            }]
+        }
 
     except Exception as e:
 
         logger.error("[SynthesizerNode] Failure", exc_info=True)
 
         return {
+            "final_response": "Something went wrong while generating the response.",
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["synthesizer"],
             "errors": [str(e)],
-            "final_response": "Something went wrong while generating the response."
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "failed",
+                "error": str(e)
+            }]
         }

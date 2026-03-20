@@ -1,174 +1,246 @@
+import json
+import re
+import asyncio
+
 from orchestrator.state import GraphState
 from utils.logger import logger
 from utils.llm_service import llm_generate
-
-from utils.graph_utils import is_executed, mark_executed, add_trace
+from utils.graph_utils import is_executed
 from utils.constants import INTENT_ROUTER_NODE
+
+LLM_ROUTE_TIMEOUT = 10.0
 
 
 def _sanitize(value):
-    """Remove Swagger placeholder values."""
-    if value in ["string", "", None]:
+    if not value or str(value).strip().lower() == "string":
         return None
-    return value
+    return str(value).strip()
 
 
-async def intent_router_node(state: GraphState) -> GraphState:
-    """
-    Determines which agents to run.
+def _contains(text: str, keywords: list[str]) -> bool:
+    return any(re.search(rf"\b{re.escape(k)}\b", text) for k in keywords)
 
-    Priority:
-    1. Upload → document_analysis
-    2. Document present → (analysis vs rag)
-    3. Else → chat
-    """
 
-    NODE_NAME = INTENT_ROUTER_NODE
+def _build_updates(
+    node_name: str,
+    use_chat: bool,
+    use_rag: bool,
+    use_document_analysis: bool,
+    use_web: bool,
+    decision: str,
+    extra_trace: dict = None
+) -> dict:
+    trace_entry = {
+        "node": node_name,
+        "status": "completed",
+        "decision": decision,
+        "flags": {
+            "chat": use_chat,
+            "rag": use_rag,
+            "document_analysis": use_document_analysis,
+            "web": use_web
+        }
+    }
+    if extra_trace:
+        trace_entry.update(extra_trace)
 
-    if is_executed(state, NODE_NAME):
-        return state
+    return {
+        "use_chat": use_chat,
+        "use_rag": use_rag,
+        "use_document_analysis": use_document_analysis,
+        "use_web": use_web,
+        "executed_nodes": {node_name},
+        "agents_used": ["intent_router"],
+        "execution_trace": [trace_entry]
+    }
 
-    mark_executed(state, NODE_NAME)
 
-    try:
+async def _llm_route(query: str, has_document: bool) -> dict:
 
-        query = state.get("translated_query") or state.get("query")
+    prompt = f"""
+Select the MINIMAL set of agents needed.
 
-        document_id = _sanitize(state.get("document_id"))
-        storage_url = _sanitize(state.get("storage_url"))
+Agents:
+- chat → general explanation
+- rag → answer from document
+- document_analysis → summarize/analyze document
+- web → latest/current info
 
-        # Reset flags
-        state["use_chat"] = False
-        state["use_rag"] = False
-        state["use_document_analysis"] = False
-        state["use_web"] = False
+Rules:
+- Return JSON only
+- Prefer fewer agents
+- If document question → rag
+- If summary → document_analysis
+- If latest info → web
+- If unsure → chat
 
-        lowered = (query or "").lower()
-
-        
-        # CASE 1: Upload (Highest Priority)
-        if storage_url:
-
-            logger.info("[IntentRouter] Upload detected")
-
-            state["use_document_analysis"] = True
-
-            add_trace(state, {
-                "node": "intent_router",
-                "decision": "upload → document_analysis"
-            })
-
-            return state
-
-        
-        # CASE 2: Document context exists
-        if document_id:
-
-            logger.info("[IntentRouter] Document context detected")
-
-            # 🔥 Heuristic signals
-
-            analysis_keywords = [
-                "summary", "summarize", "overview",
-                "analyze", "analysis", "insights",
-                "explain document", "explain this",
-                "break down", "interpret",
-                "key points", "important points",
-                "risks", "issues", "problems",
-                "review", "evaluate"
-            ]
-
-            question_keywords = [
-                "what", "who", "when", "where",
-                "which clause", "how much",
-                "penalty", "liability", "term"
-            ]
-
-            
-            # Heuristic routing
-            if any(word in lowered for word in analysis_keywords):
-
-                state["use_document_analysis"] = True
-
-                add_trace(state, {
-                    "node": "intent_router",
-                    "decision": "heuristic → document_analysis"
-                })
-
-                return state
-
-            if any(word in lowered for word in question_keywords):
-
-                state["use_rag"] = True
-
-                add_trace(state, {
-                    "node": "intent_router",
-                    "decision": "heuristic → rag"
-                })
-
-                return state
-
-            
-            # LLM fallback 
-            try:
-
-                prompt = f"""
-Classify the query into ONE:
-
-document_question
-document_summary
-document_analysis
+Context:
+has_document = {str(has_document).lower()}
 
 Query:
 {query}
 
-Return ONLY the label.
+Return:
+{{"chat": true/false, "rag": true/false, "document_analysis": true/false, "web": true/false}}
 """
 
-                intent = (await llm_generate(prompt)).strip().lower()
+    try:
+        raw = await asyncio.wait_for(llm_generate(prompt), timeout=LLM_ROUTE_TIMEOUT)
+        data = json.loads(raw)
+    except asyncio.TimeoutError:
+        logger.warning("[IntentRouterNode] LLM route timed out, using chat fallback")
+        data = {}
+    except Exception as e:
+        logger.warning(f"[IntentRouterNode] LLM route failed: {e}, using chat fallback")
+        data = {}
 
-                logger.info(f"[IntentRouter] LLM classified intent: {intent}")
+    return {
+        "use_chat": bool(data.get("chat", True)),
+        "use_rag": bool(data.get("rag", False)),
+        "use_document_analysis": bool(data.get("document_analysis", False)),
+        "use_web": bool(data.get("web", False)),
+    }
 
-                if intent in ["document_summary", "document_analysis"]:
-                    state["use_document_analysis"] = True
-                else:
-                    state["use_rag"] = True
 
-            except Exception as llm_error:
+async def intent_router_node(state: GraphState) -> dict:
 
-                logger.warning(
-                    f"[IntentRouter] LLM failed → fallback to RAG: {llm_error}"
-                )
+    NODE_NAME = INTENT_ROUTER_NODE
 
-                # Safe fallback
-                state["use_rag"] = True
+    if is_executed(state, NODE_NAME):
+        return {
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "already_executed"
+            }]
+        }
 
-        
-        # CASE 3: Default Chat
-        else:
+    query = (state.get("translated_query") or state.get("query") or "").strip()
 
-            logger.info("[IntentRouter] Default → chat")
+    if not query:
+        return {
+            "use_chat": True,
+            "use_rag": False,
+            "use_document_analysis": False,
+            "use_web": False,
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["intent_router"],
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "skipped",
+                "reason": "empty_query",
+                "fallback": "chat"
+            }]
+        }
 
-            state["use_chat"] = True
+    try:
 
-        
-        # Observability
-        add_trace(state, {
-            "node": "intent_router",
-            "use_chat": state["use_chat"],
-            "use_rag": state["use_rag"],
-            "use_document_analysis": state["use_document_analysis"]
-        })
+        lowered = query.lower()
 
-        return state
+        document_id = _sanitize(state.get("document_id"))
+        storage_url = _sanitize(state.get("storage_url"))
+        has_document = bool(document_id)
+
+        # ── STRICT: Upload → document analysis only ───────────────────────────
+        if storage_url:
+            return _build_updates(
+                node_name=NODE_NAME,
+                use_chat=False,
+                use_rag=False,
+                use_document_analysis=True,
+                use_web=False,
+                decision="upload_document_analysis"
+            )
+
+        # ── Keyword detection ─────────────────────────────────────────────────
+        chat_keywords = ["explain", "what", "define", "meaning", "difference"]
+        rag_keywords  = ["clause", "section", "term", "penalty", "liability", "agreement"]
+        doc_keywords  = ["summary", "summarize", "analyze", "overview", "key points"]
+        web_keywords  = ["latest", "recent", "news", "today", "current", "update"]
+
+        kw_chat = _contains(lowered, chat_keywords)
+        kw_rag  = _contains(lowered, rag_keywords)
+        kw_doc  = _contains(lowered, doc_keywords)
+        kw_web  = _contains(lowered, web_keywords)
+
+        # ── DOCUMENT CONTEXT ──────────────────────────────────────────────────
+        # RAG is the default/fallback whenever a document is present
+        if has_document:
+
+            use_document_analysis = kw_doc
+            use_rag  = kw_rag or not any([kw_doc, kw_chat, kw_web])
+            use_chat = kw_chat or kw_web
+            use_web  = kw_web
+
+            return _build_updates(
+                node_name=NODE_NAME,
+                use_chat=use_chat,
+                use_rag=use_rag,
+                use_document_analysis=use_document_analysis,
+                use_web=use_web,
+                decision="document_context"
+            )
+
+        # ── GENERAL CONTEXT ───────────────────────────────────────────────────
+        use_chat = False
+        use_rag  = False
+        use_document_analysis = False
+        use_web  = False
+
+        if kw_web:
+            use_web  = True
+            use_chat = True
+
+        elif kw_chat:
+            use_chat = True
+
+        if any([use_chat, use_rag, use_document_analysis, use_web]):
+            return _build_updates(
+                node_name=NODE_NAME,
+                use_chat=use_chat,
+                use_rag=use_rag,
+                use_document_analysis=use_document_analysis,
+                use_web=use_web,
+                decision="keyword_routing"
+            )
+
+        # ── LLM FALLBACK ──────────────────────────────────────────────────────
+        llm_flags = await _llm_route(query, has_document=False)
+
+        use_chat = llm_flags.get("use_chat", True)
+        use_rag  = llm_flags.get("use_rag", False)
+        use_document_analysis = llm_flags.get("use_document_analysis", False)
+        use_web  = llm_flags.get("use_web", False)
+
+        if not any([use_chat, use_rag, use_document_analysis, use_web]):
+            use_chat = True
+
+        return _build_updates(
+            node_name=NODE_NAME,
+            use_chat=use_chat,
+            use_rag=use_rag,
+            use_document_analysis=use_document_analysis,
+            use_web=use_web,
+            decision="llm_fallback",
+            extra_trace={"source": "llm"}
+        )
 
     except Exception as e:
 
-        logger.error("[IntentRouter] Failure", exc_info=True)
+        logger.error(f"[{NODE_NAME}] Failure", exc_info=True)
 
-        state.setdefault("errors", []).append(str(e))
-
-        # Hard fallback → chat
-        state["use_chat"] = True
-
-        return state
+        return {
+            "use_chat": True,
+            "use_rag": False,
+            "use_document_analysis": False,
+            "use_web": False,
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["intent_router"],
+            "errors": [str(e)],
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "failed",
+                "error": str(e),
+                "fallback": "chat"
+            }]
+        }
