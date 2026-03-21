@@ -29,6 +29,7 @@ async def language_detection_node(state: GraphState) -> dict:
         }
 
     query = state.get("query")
+
     if not query:
         return {
             "executed_nodes": {NODE_NAME},
@@ -41,6 +42,26 @@ async def language_detection_node(state: GraphState) -> dict:
 
     input_lang = _sanitize(state.get("input_language"))
     output_lang = _sanitize(state.get("output_language"))
+
+    if input_lang == "en":
+        final_output_lang = output_lang or "en"
+        use_translation = final_output_lang != "en"
+        return {
+            "detected_language": "en",
+            "output_language": final_output_lang,
+            "use_translation": use_translation,
+            "translated_query": query if not use_translation else None,
+            "executed_nodes": {NODE_NAME},
+            "agents_used": ["language_detection"],
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "completed",
+                "detected_language": "en",
+                "output_language": final_output_lang,
+                "use_translation": use_translation,
+                "source": "user_provided_skip"
+            }]
+        }
 
     try:
 
@@ -59,7 +80,6 @@ async def language_detection_node(state: GraphState) -> dict:
 
         detected_lang = output.get("detected_language")
         inferred_output_lang = output.get("output_language")
-
         final_output_lang = inferred_output_lang or output_lang
 
         use_translation = (
@@ -68,7 +88,7 @@ async def language_detection_node(state: GraphState) -> dict:
             and detected_lang != final_output_lang
         )
 
-        updates = {
+        return {
             "detected_language": detected_lang,
             "output_language": final_output_lang,
             "use_translation": use_translation,
@@ -86,8 +106,6 @@ async def language_detection_node(state: GraphState) -> dict:
                 "use_translation": use_translation
             }]
         }
-
-        return updates
 
     except Exception as e:
 
