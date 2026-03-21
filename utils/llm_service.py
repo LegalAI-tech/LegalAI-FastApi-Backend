@@ -9,4 +9,6 @@ chat_llm = ChatGoogleGenerativeAI(
 
 async def llm_generate(prompt: str) -> str:
     response = await chat_llm.ainvoke(prompt)
-    return response.content
+    if not response or not response.content:
+        raise ValueError("LLM returned empty or null response")
+    return response.content.strip()

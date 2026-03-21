@@ -138,17 +138,6 @@ async def intent_router_node(state: GraphState) -> dict:
         storage_url = _sanitize(state.get("storage_url"))
         has_document = bool(document_id)
 
-        # ── Keyword detection ─────────────────────────────────────────────────
-        #
-        # chat_keywords: strictly conceptual/explanatory queries about legal
-        # concepts — NOT document content questions.
-        # "what" removed intentionally — too broad, matches nearly every query
-        # including pure document content questions like "what is the person's name"
-        #
-        # doc_keywords: explicit summary/analysis requests
-        #
-        # web_keywords: time-sensitive or current-events queries
-
         chat_keywords = [
             "explain", "define", "meaning", "difference between",
             "how does", "what is meant by", "tell me about",
@@ -161,17 +150,15 @@ async def intent_router_node(state: GraphState) -> dict:
         web_keywords = [
             "latest", "recent", "news", "today", "current", "update"
         ]
+        general_chat_keywords = chat_keywords + [
+            "what", "who", "when", "where", "why", "how"
+        ]
 
         kw_chat = _contains(lowered, chat_keywords)
         kw_doc  = _contains(lowered, doc_keywords)
         kw_web  = _contains(lowered, web_keywords)
 
-        # ── UPLOAD PATH ───────────────────────────────────────────────────────
-        # Document just uploaded.
-        # RAG is default — answers from document content.
-        # Document analysis only if user explicitly asked for summary/overview.
-        # Chat only if query is a pure conceptual explanation request AND not
-        # a doc summary request — e.g. "explain what an NDA means in general"
+        # UPLOAD PATH 
         if storage_url:
             use_document_analysis = kw_doc
             use_rag               = not kw_doc
@@ -187,14 +174,7 @@ async def intent_router_node(state: GraphState) -> dict:
                 decision="upload_routing"
             )
 
-        # ── DOCUMENT CONTEXT ──────────────────────────────────────────────────
-        # Document already ingested from a prior turn.
-        # RAG always runs — it answers from document content.
-        # Document analysis only when user explicitly asks for it.
-        # Chat runs alongside RAG only for conceptual explanation queries —
-        # e.g. "explain the concept of indemnity in this NDA"
-        # Chat does NOT run for pure document content queries —
-        # e.g. "what is the person's name", "who are the parties"
+        # DOCUMENT CONTEXT 
         if has_document:
             use_rag               = True
             use_document_analysis = kw_doc
@@ -210,7 +190,9 @@ async def intent_router_node(state: GraphState) -> dict:
                 decision="document_rag_default"
             )
 
-        # ── GENERAL CONTEXT ───────────────────────────────────────────────────
+        # GENERAL CONTEXT 
+        kw_chat_general = _contains(lowered, general_chat_keywords)
+
         use_chat = False
         use_rag  = False
         use_document_analysis = False
@@ -220,7 +202,7 @@ async def intent_router_node(state: GraphState) -> dict:
             use_web  = True
             use_chat = True
 
-        elif kw_chat:
+        elif kw_chat_general:
             use_chat = True
 
         if any([use_chat, use_rag, use_document_analysis, use_web]):
@@ -233,7 +215,7 @@ async def intent_router_node(state: GraphState) -> dict:
                 decision="keyword_routing"
             )
 
-        # ── LLM FALLBACK ──────────────────────────────────────────────────────
+        # LLM FALLBACK 
         llm_flags = await _llm_route(query, has_document=False)
 
         use_chat = llm_flags.get("use_chat", True)
