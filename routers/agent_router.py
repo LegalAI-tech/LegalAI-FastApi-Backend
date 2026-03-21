@@ -91,7 +91,7 @@ async def agent_chat(req: AgentChatRequest):
         )
 
 
-        result = await asyncio.wait_for(agent_graph.ainvoke(state), timeout=60)
+        result = await asyncio.wait_for(agent_graph.ainvoke(state), timeout=100)
 
         return AgentChatResponse(
             response=result.get("final_response") or "No response generated.",
@@ -165,7 +165,7 @@ async def upload_and_chat(
         # Step 3 — Invoke orchestrator
         result = await asyncio.wait_for(
             agent_graph.ainvoke(state),
-            timeout=120
+            timeout=150
         )
 
 

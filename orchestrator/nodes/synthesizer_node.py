@@ -5,6 +5,8 @@ from utils.llm_service import llm_generate
 from utils.graph_utils import is_executed
 from utils.constants import SYNTHESIZER_NODE
 
+import json
+
 
 def _format_sources(rag_sources) -> str:
     if not rag_sources:
@@ -12,6 +14,82 @@ def _format_sources(rag_sources) -> str:
     if isinstance(rag_sources, list):
         return "\n".join(rag_sources)
     return str(rag_sources)
+
+
+async def _llm_synthesize(
+    query: str,
+    previous_summary: str,
+    rag: str = None,
+    analysis: str = None,
+    web: str = None,
+    chat: str = None
+) -> tuple[str, str]:
+    """
+    Single LLM call that produces both final_response and updated_summary.
+    Used for all non-chat paths — takes previous_summary + node outputs
+    and frames a contextually aware response.
+    """
+    prompt = f"""
+You are a professional Indian legal AI assistant named 'Nyay Mitra'.
+
+Conversation Context (prior turns):
+{previous_summary or "No prior conversation."}
+
+User Query:
+{query}
+
+Retrieved Document Content:
+{rag or "Not available"}
+
+Document Analysis:
+{analysis or "Not available"}
+
+Web Information:
+{web or "Not available"}
+
+Additional Explanation:
+{chat or "Not available"}
+
+Instructions:
+1. Use the conversation context to understand follow-on questions and references
+2. Generate a final response using only the available information above
+3. Priority order: Retrieved Content > Web > Document Analysis > Additional Explanation
+4. Generate an updated conversation summary (max 8 sentences) capturing the full 
+   conversation including this turn — preserve important legal context
+5. Do not reference section labels like "Retrieved Document Content" in your response
+
+Return JSON only:
+{{
+  "final_response": "...",
+  "updated_summary": "..."
+}}
+"""
+
+    try:
+        raw = await llm_generate(prompt)
+        if not raw:
+            raise RuntimeError("LLM returned empty response")
+
+        # Strip markdown code fences if present
+        clean = raw.strip()
+        if clean.startswith("```"):
+            clean = clean.split("```")[1]
+            if clean.startswith("json"):
+                clean = clean[4:]
+        clean = clean.strip()
+
+        data = json.loads(clean)
+        final_response  = data.get("final_response", "").strip()
+        updated_summary = data.get("updated_summary", "").strip()
+
+        if not final_response:
+            raise RuntimeError("LLM returned empty final_response")
+
+        return final_response, updated_summary
+
+    except Exception as e:
+        logger.warning(f"[SynthesizerNode] LLM synthesis failed: {e}, using fallback")
+        raise
 
 
 async def synthesizer_node(state: GraphState) -> dict:
@@ -27,7 +105,8 @@ async def synthesizer_node(state: GraphState) -> dict:
             }]
         }
 
-    query = state.get("translated_query") or state.get("query")
+    query            = state.get("translated_query") or state.get("query")
+    previous_summary = state.get("previous_summary") or ""
 
     try:
 
@@ -46,13 +125,14 @@ async def synthesizer_node(state: GraphState) -> dict:
             }.items() if v
         }
 
-        # No sources
+        # No sources 
         if not active_sources:
             return {
                 "final_response": (
                     "I couldn't find relevant information to answer your question. "
                     "Please try rephrasing or ask a more specific question."
                 ),
+                "updated_summary": previous_summary or None,
                 "executed_nodes": {NODE_NAME},
                 "agents_used": ["synthesizer"],
                 "execution_trace": [{
@@ -62,102 +142,50 @@ async def synthesizer_node(state: GraphState) -> dict:
                 }]
             }
 
-        # Single source — passthrough, no synthesis needed 
-        if len(active_sources) == 1:
-
-            key = next(iter(active_sources))
-            final_response = active_sources[key]
-
-            if key == "rag" and rag_sources:
-                final_response += f"\n\nSources:\n{_format_sources(rag_sources)}"
-
+        # Chat only
+        # Chat agent already used previous_summary internally and generated
+        # a rich LLM summary. Pass both through directly — no override needed.
+        if set(active_sources.keys()) == {"chat"}:
             return {
-                "final_response": final_response,
+                "final_response": chat,
+                "updated_summary": state.get("updated_summary"),
                 "executed_nodes": {NODE_NAME},
                 "agents_used": ["synthesizer"],
                 "execution_trace": [{
                     "node": NODE_NAME,
                     "status": "completed",
                     "mode": "passthrough",
-                    "source": key
+                    "source": "chat"
                 }]
             }
 
-        # RAG + Chat — RAG is primary, no LLM synthesis needed 
-        # Chat was fired for reasoning/explanation on top of RAG retrieval.
-        # RAG answer is primary — chat supplements if meaningfully different.
-        if set(active_sources.keys()) == {"rag", "chat"}:
-
-            final_response = rag
-            if chat and chat.strip() != rag.strip():
-                final_response += f"\n\n{chat}"
-
-            if rag_sources:
-                final_response += f"\n\nSources:\n{_format_sources(rag_sources)}"
-
-            return {
-                "final_response": final_response,
-                "executed_nodes": {NODE_NAME},
-                "agents_used": ["synthesizer"],
-                "execution_trace": [{
-                    "node": NODE_NAME,
-                    "status": "completed",
-                    "mode": "rag_primary",
-                    "sources_used": ["rag", "chat"]
-                }]
-            }
-
-        # Multi-source — LLM synthesis 
-        # Only reached for genuinely complex cases:
-        # rag + web, rag + web + chat, analysis + web, etc.
-        logger.info("[SynthesizerNode] Running LLM synthesis")
+        # All non-chat paths — LLM synthesis 
+        # Synthesizer takes previous_summary + all node outputs and frames:
+        # 1. final_response — contextually aware, handles follow-on references
+        # 2. updated_summary — rolling summary updated with this turn
+        # Single LLM call handles both.
+        logger.info(
+            f"[SynthesizerNode] Synthesizing with context — "
+            f"sources: {list(active_sources.keys())}"
+        )
 
         mode = "llm"
 
         try:
-
-            prompt = f"""
-You are a professional Indian legal AI assistant.
-
-Generate ONE final answer using the information provided below.
-
-User Query:
-{query}
-
-Retrieved Document Content:
-{rag or "Not available"}
-
-Document Analysis:
-{analysis or "Not available"}
-
-Web Information:
-{web or "Not available"}
-
-Additional Explanation:
-{chat or "Not available"}
-
-Rules:
-- Use only the information provided above
-- Priority order: Retrieved Content > Web Information > Document Analysis > Additional Explanation
-- Remove duplicates
-- Be concise and structured
-- Do not reference the section labels above
-
-Final Answer:
-"""
-
-            final_response = (await llm_generate(prompt)).strip()
-
-            if not final_response:
-                raise RuntimeError("LLM returned empty response")
-
-        except Exception as llm_error:
-
-            logger.warning(
-                f"[SynthesizerNode] LLM failed, using rule-based fallback: {llm_error}"
+            final_response, updated_summary = await _llm_synthesize(
+                query=query,
+                previous_summary=previous_summary,
+                rag=rag,
+                analysis=analysis,
+                web=web,
+                chat=chat
             )
 
-            # Priority order: rag > chat > web > analysis
+        except Exception:
+
+            logger.warning("[SynthesizerNode] LLM failed, using rule-based fallback")
+
+            # Rule-based fallback — priority order: rag > chat > web > analysis
             parts = []
             if rag:
                 parts.append(rag)
@@ -169,6 +197,21 @@ Final Answer:
                 parts.append(analysis)
 
             final_response = "\n\n".join(parts)
+
+            # Rule-based summary fallback
+            query_text       = (query or "").strip()
+            response_preview = final_response[:300].strip()
+            entry = f"User asked: '{query_text}'. Response: {response_preview}"
+
+            if previous_summary:
+                lines = previous_summary.strip().split("\n")
+                if len(lines) >= 8:
+                    lines = lines[-7:]
+                lines.append(entry)
+                updated_summary = "\n".join(lines)
+            else:
+                updated_summary = entry
+
             mode = "fallback"
 
         if rag_sources:
@@ -176,6 +219,7 @@ Final Answer:
 
         return {
             "final_response": final_response,
+            "updated_summary": updated_summary,
             "executed_nodes": {NODE_NAME},
             "agents_used": ["synthesizer"],
             "execution_trace": [{
@@ -192,6 +236,7 @@ Final Answer:
 
         return {
             "final_response": "Something went wrong while generating the response.",
+            "updated_summary": previous_summary or None,
             "executed_nodes": {NODE_NAME},
             "agents_used": ["synthesizer"],
             "errors": [str(e)],
