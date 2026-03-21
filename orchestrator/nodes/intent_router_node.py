@@ -7,7 +7,7 @@ from utils.llm_service import llm_generate
 from utils.graph_utils import is_executed
 from utils.constants import INTENT_ROUTER_NODE
 
-LLM_CLASSIFY_TIMEOUT = 10.0
+LLM_CLASSIFY_TIMEOUT = 30.0
 
 SUMMARY_KEYWORDS = {
     "summary", "summarize", "summarise", "analyse", "analyze",
@@ -86,16 +86,23 @@ def _build_updates(
 
 async def _classify_intent(query: str, has_document: bool) -> str:
     prompt = f"""
-Classify the user request into exactly one intent.
+You are a legal AI intent classifier. Respond with JSON only.
 
-Possible intents:
-- legal_explanation  → user wants a legal concept explained
-- document_question  → user asks a specific question about a document
-- document_summary   → user wants a full summary or analysis of a document
-- comparison         → user wants to compare documents or clauses
-- legal_research     → user wants latest news, judgements, or amendments
-- greeting           → greeting or casual message
-- followup           → follow-up on previous conversation
+INTENTS:
+- legal_explanation: user wants a legal concept, provision, or law explained
+- document_question: user asks a specific question about an uploaded document
+- document_summary: user wants a full summary or overview of a document
+- comparison: user wants to compare laws, clauses, or documents
+- legal_research: user wants recent legal updates, amendments, or judgements
+- greeting: greeting or casual conversational message
+- followup: continuation of previous query without introducing a new topic
+
+RULES:
+- If document_present=true and query refers to the document → document_question
+- If document_present=true and user asks for full summary → document_summary
+- If query asks for latest/recent legal information → legal_research
+- If message is conversational → greeting or followup
+- Default legal queries → legal_explanation
 
 Context:
 document_present = {str(has_document).lower()}
@@ -103,8 +110,8 @@ document_present = {str(has_document).lower()}
 Query:
 {query}
 
-Return JSON only:
-{{"intent": "..."}}
+Return ONLY JSON, no extra text:
+{{"intent":"legal_explanation"}}
 """
     try:
         raw = await asyncio.wait_for(llm_generate(prompt), timeout=LLM_CLASSIFY_TIMEOUT)

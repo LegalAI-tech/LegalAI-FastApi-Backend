@@ -29,8 +29,7 @@ async def _llm_synthesize(
     Used for all non-chat paths — takes previous_summary + node outputs
     and frames a contextually aware response.
     """
-    prompt = f"""
-You are a professional Indian legal AI assistant named 'Nyay Mitra'.
+    prompt = f"""You are a professional Indian legal AI assistant named 'Nyay Mitra'.
 
 Conversation Context (prior turns):
 {previous_summary or "No prior conversation."}
@@ -51,18 +50,16 @@ Additional Explanation:
 {chat or "Not available"}
 
 Instructions:
-1. Use the conversation context to understand follow-on questions and references
-2. Generate a final response using only the available information above
-3. Priority order: Retrieved Content > Web > Document Analysis > Additional Explanation
-4. Generate an updated conversation summary (max 8 sentences) capturing the full 
-   conversation including this turn — preserve important legal context
-5. Do not reference section labels like "Retrieved Document Content" in your response
+1. Use the conversation context to understand follow-on references like "it", "that", "the clause"
+2. Generate a final response using ONLY the information provided above
+3. Priority order: Retrieved Content > Document Analysis > Web > Additional Explanation
+4. Ignore any section marked "Not available"
+5. Do not invent legal facts not present in the inputs
+6. Generate an updated conversation summary (max 8 sentences) capturing the evolving conversation context
+7. Do not mention labels like "Retrieved Document Content" in the response
 
-Return JSON only:
-{{
-  "final_response": "...",
-  "updated_summary": "..."
-}}
+Return ONLY valid JSON, no extra text:
+{{"final_response":"<your response>","updated_summary":"<updated summary>"}}
 """
 
     try:
