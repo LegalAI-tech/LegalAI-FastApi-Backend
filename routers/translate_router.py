@@ -2,31 +2,18 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from agents.translation_agent import TranslationAgent
-from services.translate_service import _INSTALLED_LANGUAGES  
+from services.translate_service import _INSTALLED_LANGUAGES
 from utils.logger import logger
 from utils.config import settings
 
 router = APIRouter()
 translation_agent = TranslationAgent()
 
+
 class TranslateRequest(BaseModel):
-    text: str = Field(
-        ...,
-        min_length=1,
-        description="The text content to be translated."
-    )
-    source_lang: str = Field(
-        "en",
-        min_length=2,
-        max_length=3,
-        description="Source language code."
-    )
-    target_lang: str = Field(
-        "hi",
-        min_length=2,
-        max_length=3,
-        description="Target language code."
-    )
+    text: str = Field(..., min_length=1, description="The text content to be translated.")
+    source_lang: str = Field("en", min_length=2, max_length=3, description="Source language code.")
+    target_lang: str = Field("hi", min_length=2, max_length=3, description="Target language code.")
 
 
 class TranslateResponse(BaseModel):
@@ -41,10 +28,9 @@ class SupportedLanguagesResponse(BaseModel):
     "/translate/languages",
     response_model=SupportedLanguagesResponse,
     summary="Get supported translation languages",
-    description="Returns languages with loaded translation models."
+    description="Returns languages supported for translation."
 )
 async def get_supported_languages():
-
     return SupportedLanguagesResponse(
         supported_languages=list(_INSTALLED_LANGUAGES.keys())
     )
@@ -53,9 +39,9 @@ async def get_supported_languages():
 @router.post(
     "/translate",
     response_model=TranslateResponse,
-    summary="Translate text via translation agent",
+    summary="Translate text",
     description=f"""
-Uses the translation agent pipeline (retry + fallback + chunking).
+Translates text using Gemini AI with legal terminology preservation.
 
 Configured languages: **{settings.SUPPORTED_LANGUAGES}**
 """
@@ -69,23 +55,16 @@ async def handle_translation(request: TranslateRequest):
 
     try:
 
-        # -------- Agent execution --------
-
-        agent_result = await translation_agent.execute({
+        agent_result = await translation_agent.run({
             "text": request.text,
             "source_lang": request.source_lang,
             "target_lang": request.target_lang
         })
 
-        # -------- Success --------
-
         if agent_result["status"] == "success":
-
             return TranslateResponse(
                 translated_text=agent_result["output"]
             )
-
-        # -------- Agent-level error --------
 
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -100,10 +79,7 @@ async def handle_translation(request: TranslateRequest):
 
     except Exception as e:
 
-        logger.error(
-            f"Unexpected router failure: {e}",
-            exc_info=True
-        )
+        logger.error(f"Unexpected router failure: {e}", exc_info=True)
 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

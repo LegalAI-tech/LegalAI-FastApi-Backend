@@ -141,9 +141,9 @@ async def root():
             "timestamp": datetime.datetime.utcnow().isoformat(),
             "services": services_status,
             "primary_endpoints": {
-                "agent_chat": "/api/v1/agent/chat",
-                "upload_and_chat": "/api/v1/agent/upload-and-chat",
-                "language_detection": "/api/v1/language-detection/detect",
+                "agent_chat": "/api/v3/agent/chat",
+                "upload_and_chat": "/api/v3/agent/upload-and-chat",
+                "language_detection": "/api/v3/language-detection/detect",
                 "documentation": "/docs",
                 "health_check": "/health"
             }
