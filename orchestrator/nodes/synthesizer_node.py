@@ -6,6 +6,14 @@ from utils.graph_utils import is_executed
 from utils.constants import SYNTHESIZER_NODE
 
 
+def _format_sources(rag_sources) -> str:
+    if not rag_sources:
+        return ""
+    if isinstance(rag_sources, list):
+        return "\n".join(rag_sources)
+    return str(rag_sources)
+
+
 async def synthesizer_node(state: GraphState) -> dict:
 
     NODE_NAME = SYNTHESIZER_NODE
@@ -23,11 +31,11 @@ async def synthesizer_node(state: GraphState) -> dict:
 
     try:
 
-        chat     = state.get("chat_response")
-        rag      = state.get("rag_answer")
+        chat        = state.get("chat_response")
+        rag         = state.get("rag_answer")
         rag_sources = state.get("rag_sources")
-        analysis = state.get("document_analysis")
-        web      = state.get("web_results")
+        analysis    = state.get("document_analysis")
+        web         = state.get("web_results")
 
         active_sources = {
             k: v for k, v in {
@@ -38,12 +46,12 @@ async def synthesizer_node(state: GraphState) -> dict:
             }.items() if v
         }
 
-        # ── No sources ────────────────────────────────────────────────────────
+        # No sources
         if not active_sources:
             return {
                 "final_response": (
-                    "I'm unable to generate a response at the moment. "
-                    "Please try again."
+                    "I couldn't find relevant information to answer your question. "
+                    "Please try rephrasing or ask a more specific question."
                 ),
                 "executed_nodes": {NODE_NAME},
                 "agents_used": ["synthesizer"],
@@ -54,14 +62,14 @@ async def synthesizer_node(state: GraphState) -> dict:
                 }]
             }
 
-        # ── Single source ─────────────────────────────────────────────────────
+        # Single source — passthrough, no synthesis needed 
         if len(active_sources) == 1:
 
             key = next(iter(active_sources))
             final_response = active_sources[key]
 
             if key == "rag" and rag_sources:
-                final_response += f"\n\nSources:\n{rag_sources}"
+                final_response += f"\n\nSources:\n{_format_sources(rag_sources)}"
 
             return {
                 "final_response": final_response,
@@ -75,7 +83,33 @@ async def synthesizer_node(state: GraphState) -> dict:
                 }]
             }
 
-        # ── Multi-source — LLM synthesis ──────────────────────────────────────
+        # RAG + Chat — RAG is primary, no LLM synthesis needed 
+        # Chat was fired for reasoning/explanation on top of RAG retrieval.
+        # RAG answer is primary — chat supplements if meaningfully different.
+        if set(active_sources.keys()) == {"rag", "chat"}:
+
+            final_response = rag
+            if chat and chat.strip() != rag.strip():
+                final_response += f"\n\n{chat}"
+
+            if rag_sources:
+                final_response += f"\n\nSources:\n{_format_sources(rag_sources)}"
+
+            return {
+                "final_response": final_response,
+                "executed_nodes": {NODE_NAME},
+                "agents_used": ["synthesizer"],
+                "execution_trace": [{
+                    "node": NODE_NAME,
+                    "status": "completed",
+                    "mode": "rag_primary",
+                    "sources_used": ["rag", "chat"]
+                }]
+            }
+
+        # Multi-source — LLM synthesis 
+        # Only reached for genuinely complex cases:
+        # rag + web, rag + web + chat, analysis + web, etc.
         logger.info("[SynthesizerNode] Running LLM synthesis")
 
         mode = "llm"
@@ -85,28 +119,29 @@ async def synthesizer_node(state: GraphState) -> dict:
             prompt = f"""
 You are a professional Indian legal AI assistant.
 
-Generate ONE final answer using multiple sources.
+Generate ONE final answer using the information provided below.
 
 User Query:
 {query}
 
-[Chat]
-{chat or ""}
+Retrieved Document Content:
+{rag or "Not available"}
 
-[RAG]
-{rag or ""}
+Document Analysis:
+{analysis or "Not available"}
 
-[Document Analysis]
-{analysis or ""}
+Web Information:
+{web or "Not available"}
 
-[Web]
-{web or ""}
+Additional Explanation:
+{chat or "Not available"}
 
 Rules:
+- Use only the information provided above
+- Priority order: Retrieved Content > Web Information > Document Analysis > Additional Explanation
 - Remove duplicates
-- Prioritize: Document > RAG > Web > Chat
 - Be concise and structured
-- Do not mention sources
+- Do not reference the section labels above
 
 Final Answer:
 """
@@ -122,23 +157,22 @@ Final Answer:
                 f"[SynthesizerNode] LLM failed, using rule-based fallback: {llm_error}"
             )
 
-            # Priority-ordered concatenation fallback
+            # Priority order: rag > chat > web > analysis
             parts = []
-            if analysis:
-                parts.append(analysis)
             if rag:
                 parts.append(rag)
-            if web:
-                parts.append(web)
             if chat:
                 parts.append(chat)
+            if web:
+                parts.append(web)
+            if analysis:
+                parts.append(analysis)
 
             final_response = "\n\n".join(parts)
             mode = "fallback"
 
         if rag_sources:
-            sources_text = "\n".join(rag_sources) if isinstance(rag_sources, list) else str(rag_sources)
-            final_response += f"\n\nSources:\n{sources_text}"
+            final_response += f"\n\nSources:\n{_format_sources(rag_sources)}"
 
         return {
             "final_response": final_response,

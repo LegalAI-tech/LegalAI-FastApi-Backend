@@ -33,6 +33,7 @@ class AgentChatResponse(BaseModel):
 
     response: str = Field(..., description="Agent's response")
     session_id: str = Field(..., description="Session ID")
+    updated_summary: Optional[str] = Field(None, description="Updated conversation summary — store and pass back as previous_summary next turn")
     agents_used: Optional[List[str]] = Field(None, description="Agents used in processing")
     execution_trace: Optional[List[Any]] = Field(None, description="Agent reasoning trace")
     agent_outputs: Optional[Dict[str, Any]] = Field(None, description="Raw outputs from each agent")
@@ -47,6 +48,7 @@ class UploadAndChatResponse(BaseModel):
     storage_url: str = Field(..., description="Document storage URL")
     response: str = Field(..., description="Agent response")
     session_id: str = Field(   ..., description="Session ID")
+    updated_summary: Optional[str] = Field(None, description="Updated conversation summary — store and pass back as previous_summary next turn")
     agents_used: Optional[List[str]] = Field(None, description="Agents used")
     execution_trace: Optional[List[Any]] = Field(None, description="Execution trace")
     agent_outputs: Optional[Dict[str, Any]] = Field(None, description="Agent outputs")
@@ -71,13 +73,13 @@ async def agent_chat(req: AgentChatRequest):
             "query": req.query,
             "session_id": session_id,
             "document_id": req.document_id,
-            "history": req.history,
+            "history": req.history or [],
             "previous_summary": req.previous_summary,
             "conversation_id": req.conversation_id,
             "conversation_type": req.conversation_type,
             "user_role": req.user_role,
             "matter_id": req.matter_id,
-            "workspace_memory": req.workspace_memory,
+            "workspace_memory": req.workspace_memory or {},
             "input_language": req.input_language,
             "output_language": req.output_language
         }
@@ -94,6 +96,7 @@ async def agent_chat(req: AgentChatRequest):
         return AgentChatResponse(
             response=result.get("final_response") or "No response generated.",
             session_id=session_id,
+            updated_summary=result.get("updated_summary"),
             agents_used=result.get("agents_used") or [],
             execution_trace=result.get("execution_trace") or [],
             agent_outputs=result.get("agent_outputs") or {},
@@ -129,7 +132,11 @@ async def agent_chat(req: AgentChatRequest):
 async def upload_and_chat(
     file: UploadFile = File(...),
     query: str = Form(...),
-    session_id: Optional[str] = Form(None)
+    session_id: Optional[str] = Form(None),
+    previous_summary: Optional[str] = Form(None),
+    input_language: Optional[str] = Form(None),
+    output_language: Optional[str] = Form(None),
+    user_role: Optional[str] = Form(None)
 ):
 
     try:
@@ -145,18 +152,22 @@ async def upload_and_chat(
 
         # Step 2 — Build GraphState
         state = {
-
-            "query": query,
-
-            "session_id": session_id,
-
-            "storage_url": storage_url,
-
-            "filename": file.filename
+            "query":            query,
+            "session_id":       session_id,
+            "storage_url":      storage_url,
+            "filename":         file.filename,
+            "previous_summary": previous_summary,
+            "input_language":   input_language,
+            "output_language":  output_language,
+            "user_role":        user_role
         }
 
         # Step 3 — Invoke orchestrator
-        result = await agent_graph.ainvoke(state)
+        result = await asyncio.wait_for(
+            agent_graph.ainvoke(state),
+            timeout=120
+        )
+
 
         # Step 4 — Build response
         return UploadAndChatResponse(
@@ -164,29 +175,30 @@ async def upload_and_chat(
             storage_url=storage_url,
             response=result.get("final_response") or "No response generated.",
             session_id=session_id,
+            updated_summary=result.get("updated_summary"),
             agents_used=result.get("agents_used") or [],
             execution_trace=result.get("execution_trace") or [],
             agent_outputs=result.get("agent_outputs") or {},
             language_info={
-                "detected_language": result.get("detected_language"),
-                "translated_query": result.get("translated_query"),
+                "detected_language":   result.get("detected_language"),
+                "translated_query":    result.get("translated_query"),
                 "translated_response": result.get("translated_response")
             }
         )
 
     except asyncio.TimeoutError:
- 
+
         logger.error("Upload and chat timed out")
- 
+
         raise HTTPException(
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
             detail="The request took too long to process. Please try again."
         )
- 
+
     except Exception as e:
- 
+
         logger.error(f"Upload and chat error: {e}", exc_info=True)
- 
+
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Upload and chat failed."

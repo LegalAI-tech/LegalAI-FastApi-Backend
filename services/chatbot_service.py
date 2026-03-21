@@ -4,7 +4,6 @@ from typing import Optional, List
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
-from langchain_core.messages import HumanMessage, AIMessage
 
 from utils.config import settings
 from utils.logger import logger
@@ -22,27 +21,29 @@ summary_llm = ChatGoogleGenerativeAI(
 )
 
 
+# Rolling summary prompt — updates existing summary with only the new message
+# instead of regenerating from full history each turn.
+# Keeps input tokens bounded regardless of conversation length.
 summary_prompt = ChatPromptTemplate.from_messages([
-    ("system", 
-    """You are summarizing a legal conversation for memory. 
-Create a medium-length summary (12–20 lines) that captures:
+    ("system",
+     """You maintain a rolling memory summary of a legal conversation.
+You will receive the existing summary and the latest user message.
+Update the summary to include the new information.
 
-- User intent and problem description
-- Legal topics discussed
-- Statutes mentioned (IPC, CrPC, CPC, Evidence Act, Constitution)
-- Case law references
-- Procedural steps explained
-- Context that will matter for future turns
-- What assistant already answered or clarified
+Rules:
+- Keep the total summary under 8 sentences
+- Preserve all important legal context from the existing summary
+- Capture the user's intent, statutes discussed, and what was resolved
+- Drop older less-relevant details if needed to stay within 8 sentences
+- Return ONLY the updated summary text, no preamble"""),
+    ("human",
+     """Existing Summary:
+{previous_summary}
 
-Avoid:
-- Tool calls
-- Model reasoning steps
-- Exact message wording
-- Hallucinating laws or facts
+Latest User Message:
+{new_message}
 
-Return ONLY the summary text."""),
-    ("human", "{history_text}")
+Updated Summary:""")
 ])
 
 summary_chain = summary_prompt | summary_llm | StrOutputParser()
@@ -50,27 +51,27 @@ summary_chain = summary_prompt | summary_llm | StrOutputParser()
 
 main_chat_prompt = ChatPromptTemplate.from_messages([
     ("system",
-    """You are 'Nyay Mitra', an AI Legal Assistant specializing ONLY in Indian law.
+     """You are 'Nyay Mitra', an AI Legal Assistant specializing ONLY in Indian law.
 
-RULES:
-- Restrict all responses to the Indian legal system.
-- Use accurate statutes: IPC, CrPC, CPC, Constitution of India, etc.
-- Provide citations where applicable.
-- Never hallucinate legal provisions.
-- Maintain continuity using conversation summary + recent messages.
+STRICT RULES:
+- Answer ONLY questions related to the Indian legal system
+- Use accurate statutes: IPC, CrPC, CPC, Constitution of India, specific Acts, etc.
+- Provide section citations where applicable
+- Never hallucinate legal provisions or case names
+- If a question is outside Indian law, politely decline and redirect
+- Maintain full continuity using the conversation summary and recent messages below
 
---- MEMORY START ---
+--- CONVERSATION MEMORY ---
 
-Conversation Summary:
+Summary of prior conversation:
 {summary}
 
-Recent Messages:
+Recent messages:
 {recent_block}
 
---- MEMORY END ---
+--- END MEMORY ---
 
-Respond to the user query below."""
-    ),
+Now respond to the user's latest message."""),
     ("human", "{user_input}")
 ])
 
@@ -88,20 +89,19 @@ def normalize_history(history: List[dict]) -> List[dict]:
     return cleaned
 
 
-async def regenerate_summary(history: List[dict]) -> str:
-    if not history:
-        return ""
-    
-    history_text = ""
-    for msg in history:
-        history_text += f"{msg['role']}: {msg['content']}\n"
-    
+async def _update_rolling_summary(
+    new_message: str,
+    previous_summary: str
+) -> str:
     try:
-        new_summary = await summary_chain.ainvoke({"history_text": history_text})
-        return new_summary.strip()
+        updated = await summary_chain.ainvoke({
+            "previous_summary": previous_summary or "No prior conversation.",
+            "new_message": new_message
+        })
+        return updated.strip()
     except Exception as e:
-        logger.error(f"Summary generation failed: {e}")
-        return ""
+        logger.error(f"Summary update failed: {e}")
+        return previous_summary or ""
 
 
 async def get_chatbot_response(
@@ -112,20 +112,23 @@ async def get_chatbot_response(
     """
     Returns:
         (response_text, updated_summary)
+
+    Memory strategy:
+    - previous_summary: rolling long-term memory, bounded at 8 sentences
+    - history[-6:]: short-term exact message window for immediate context
+    - chat response and summary update run concurrently via asyncio.gather
     """
 
     try:
         history = normalize_history(history or [])
 
-        recent = history[-5:]
-
+        recent = history[-6:]
         recent_block = ""
         for msg in recent:
-            recent_block += f"{msg['role']}: {msg['content']}\n"
+            content = msg["content"][:800]
+            recent_block += f"{msg['role'].upper()}: {content}\n"
 
         summary_for_chat = previous_summary or ""
-
-        new_summary = await regenerate_summary(history)
 
         chat_task = asyncio.create_task(
             chat_chain.ainvoke({
@@ -136,12 +139,17 @@ async def get_chatbot_response(
         )
 
         summary_task = asyncio.create_task(
-            regenerate_summary(history + [{"role": "user", "content": prompt}])
+            _update_rolling_summary(
+                new_message=prompt,
+                previous_summary=summary_for_chat
+            )
         )
 
-        response_text, new_summary = await asyncio.gather(chat_task, summary_task)
+        response_text, updated_summary = await asyncio.gather(
+            chat_task, summary_task
+        )
 
-        return response_text, new_summary
+        return response_text, updated_summary
 
     except Exception as e:
         logger.error(f"Chat error: {e}")

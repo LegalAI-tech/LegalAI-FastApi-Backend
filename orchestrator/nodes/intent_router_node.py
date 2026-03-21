@@ -1,5 +1,4 @@
 import json
-import re
 import asyncio
 
 from orchestrator.state import GraphState
@@ -8,7 +7,31 @@ from utils.llm_service import llm_generate
 from utils.graph_utils import is_executed
 from utils.constants import INTENT_ROUTER_NODE
 
-LLM_ROUTE_TIMEOUT = 10.0
+LLM_CLASSIFY_TIMEOUT = 10.0
+
+SUMMARY_KEYWORDS = {
+    "summary", "summarize", "summarise", "analyse", "analyze",
+    "overview", "key points", "outline", "highlight"
+}
+
+WEB_KEYWORDS = {
+    "latest", "recent", "news", "today", "current", "update",
+    "2024", "2025", "2026", "amendment", "judgement", "judgment"
+}
+
+# chat=True only when reasoning/explanation is genuinely needed
+# chat=False when retrieval or analysis alone is sufficient
+INTENT_AGENT_MAP = {
+    "legal_explanation": {"chat": True,  "rag": False, "document_analysis": False, "web": False},
+    "document_question": {"chat": False, "rag": True,  "document_analysis": False, "web": False},
+    "document_summary":  {"chat": False, "rag": False, "document_analysis": True,  "web": False},
+    "comparison":        {"chat": True,  "rag": True,  "document_analysis": False, "web": False},
+    "legal_research":    {"chat": True,  "rag": False, "document_analysis": False, "web": True},
+    "greeting":          {"chat": True,  "rag": False, "document_analysis": False, "web": False},
+    "followup":          {"chat": True,  "rag": False, "document_analysis": False, "web": False},
+}
+
+DEFAULT_AGENTS = {"chat": True, "rag": False, "document_analysis": False, "web": False}
 
 
 def _sanitize(value):
@@ -17,8 +40,14 @@ def _sanitize(value):
     return str(value).strip()
 
 
-def _contains(text: str, keywords: list[str]) -> bool:
-    return any(re.search(rf"\b{re.escape(k)}\b", text) for k in keywords)
+def _is_summary_request(query: str) -> bool:
+    lowered = query.lower()
+    return any(word in lowered for word in SUMMARY_KEYWORDS)
+
+
+def _is_web_request(query: str) -> bool:
+    lowered = query.lower()
+    return any(word in lowered for word in WEB_KEYWORDS)
 
 
 def _build_updates(
@@ -28,7 +57,7 @@ def _build_updates(
     use_document_analysis: bool,
     use_web: bool,
     decision: str,
-    extra_trace: dict = None
+    intent: str = None
 ) -> dict:
     trace_entry = {
         "node": node_name,
@@ -41,8 +70,8 @@ def _build_updates(
             "web": use_web
         }
     }
-    if extra_trace:
-        trace_entry.update(extra_trace)
+    if intent:
+        trace_entry["intent"] = intent
 
     return {
         "use_chat": use_chat,
@@ -55,48 +84,39 @@ def _build_updates(
     }
 
 
-async def _llm_route(query: str, has_document: bool) -> dict:
-
+async def _classify_intent(query: str, has_document: bool) -> str:
     prompt = f"""
-Select the MINIMAL set of agents needed.
+Classify the user request into exactly one intent.
 
-Agents:
-- chat → general explanation
-- rag → answer from document
-- document_analysis → summarize/analyze document
-- web → latest/current info
-
-Rules:
-- Return JSON only
-- Prefer fewer agents
-- If document question → rag
-- If summary → document_analysis
-- If latest info → web
-- If unsure → chat
+Possible intents:
+- legal_explanation  → user wants a legal concept explained
+- document_question  → user asks a specific question about a document
+- document_summary   → user wants a full summary or analysis of a document
+- comparison         → user wants to compare documents or clauses
+- legal_research     → user wants latest news, judgements, or amendments
+- greeting           → greeting or casual message
+- followup           → follow-up on previous conversation
 
 Context:
-has_document = {str(has_document).lower()}
+document_present = {str(has_document).lower()}
 
 Query:
 {query}
 
-Return:
-{{"chat": true/false, "rag": true/false, "document_analysis": true/false, "web": true/false}}
+Return JSON only:
+{{"intent": "..."}}
 """
-
     try:
-        raw = await asyncio.wait_for(llm_generate(prompt), timeout=LLM_ROUTE_TIMEOUT)
+        raw = await asyncio.wait_for(llm_generate(prompt), timeout=LLM_CLASSIFY_TIMEOUT)
         data = json.loads(raw)
+        intent = data.get("intent", "").strip().lower()
+        if intent in INTENT_AGENT_MAP:
+            return intent
+        logger.warning(f"[IntentRouterNode] Unrecognized intent: {intent}, using fallback")
+        return "legal_explanation"
     except Exception as e:
-        logger.warning(f"[IntentRouterNode] LLM route failed: {e}, using fallback")
-        data = {}
-
-    return {
-        "use_chat": bool(data.get("chat", True)),
-        "use_rag": bool(data.get("rag", False)),
-        "use_document_analysis": bool(data.get("document_analysis", False)),
-        "use_web": bool(data.get("web", False)),
-    }
+        logger.warning(f"[IntentRouterNode] Classification failed: {e}, using chat fallback")
+        return "legal_explanation"
 
 
 async def intent_router_node(state: GraphState) -> dict:
@@ -132,97 +152,70 @@ async def intent_router_node(state: GraphState) -> dict:
 
     try:
 
-        lowered = query.lower()
+        document_id  = _sanitize(state.get("document_id"))
+        storage_url  = _sanitize(state.get("storage_url"))
+        has_document = bool(document_id) or bool(storage_url)
 
-        document_id = _sanitize(state.get("document_id"))
-        storage_url = _sanitize(state.get("storage_url"))
-        has_document = bool(document_id)
+        is_summary = _is_summary_request(query)
+        is_web     = _is_web_request(query)
 
-        chat_keywords = [
-            "explain", "define", "meaning", "difference between",
-            "how does", "what is meant by", "tell me about",
-            "describe", "elaborate", "clarify", "help me understand"
-        ]
-        doc_keywords = [
-            "summary", "summarize", "summarise", "analyse", "analyze",
-            "overview", "key points", "brief", "outline", "highlight"
-        ]
-        web_keywords = [
-            "latest", "recent", "news", "today", "current", "update"
-        ]
-        general_chat_keywords = chat_keywords + [
-            "what", "who", "when", "where", "why", "how"
-        ]
-
-        kw_chat = _contains(lowered, chat_keywords)
-        kw_doc  = _contains(lowered, doc_keywords)
-        kw_web  = _contains(lowered, web_keywords)
-
-        # UPLOAD PATH 
-        if storage_url:
-            use_document_analysis = kw_doc
-            use_rag               = not kw_doc
-            use_chat              = kw_chat and not kw_doc
-            use_web               = kw_web
-
-            return _build_updates(
-                node_name=NODE_NAME,
-                use_chat=use_chat,
-                use_rag=use_rag,
-                use_document_analysis=use_document_analysis,
-                use_web=use_web,
-                decision="upload_routing"
-            )
-
-        # DOCUMENT CONTEXT 
+        # DOCUMENT CONTEXT   
         if has_document:
-            use_rag               = True
-            use_document_analysis = kw_doc
-            use_chat              = kw_chat and not kw_doc
-            use_web               = kw_web
 
+            # Pure summary — analysis only, chat not needed
+            # Guard: if web signal also present, fall through to default
+            # to avoid dropping the web intent
+            if is_summary and not is_web:
+                return _build_updates(
+                    node_name=NODE_NAME,
+                    use_chat=False,
+                    use_rag=False,
+                    use_document_analysis=True,
+                    use_web=False,
+                    decision="deterministic_summary",
+                    intent="document_summary"
+                )
+
+            # All other document queries — RAG only
+            # chat NOT fired — RAG is sufficient for specific document questions
+            # if RAG fails or returns empty, synthesizer fallback message handles it
+            # web stacks on top if query signals time-sensitive info
             return _build_updates(
                 node_name=NODE_NAME,
-                use_chat=use_chat,
-                use_rag=use_rag,
-                use_document_analysis=use_document_analysis,
-                use_web=use_web,
-                decision="document_rag_default"
+                use_chat=False,
+                use_rag=True,
+                use_document_analysis=False,
+                use_web=is_web,
+                decision="deterministic_document",
+                intent="document_question"
             )
 
-        # GENERAL CONTEXT 
-        kw_chat_general = _contains(lowered, general_chat_keywords)
-
-        use_chat = False
-        use_rag  = False
-        use_document_analysis = False
-        use_web  = False
-
-        if kw_web:
-            use_web  = True
-            use_chat = True
-
-        elif kw_chat_general:
-            use_chat = True
-
-        if any([use_chat, use_rag, use_document_analysis, use_web]):
+        # NO DOCUMENT — WEB FAST PATH 
+        # chat fires alongside web to synthesize and explain results
+        if is_web:
             return _build_updates(
                 node_name=NODE_NAME,
-                use_chat=use_chat,
-                use_rag=use_rag,
-                use_document_analysis=use_document_analysis,
-                use_web=use_web,
-                decision="keyword_routing"
+                use_chat=True,
+                use_rag=False,
+                use_document_analysis=False,
+                use_web=True,
+                decision="deterministic_web",
+                intent="legal_research"
             )
 
-        # LLM FALLBACK 
-        llm_flags = await _llm_route(query, has_document=False)
+        # GENERAL CONTEXT — LLM SEMANTIC CLASSIFICATION 
+        intent = await _classify_intent(query, has_document=False)
 
-        use_chat = llm_flags.get("use_chat", True)
-        use_rag  = llm_flags.get("use_rag", False)
-        use_document_analysis = llm_flags.get("use_document_analysis", False)
-        use_web  = llm_flags.get("use_web", False)
+        logger.info(f"[IntentRouterNode] Classified intent: {intent}")
 
+        agents = INTENT_AGENT_MAP.get(intent, DEFAULT_AGENTS)
+
+        use_chat              = agents.get("chat", True)
+        use_rag               = agents.get("rag", False)
+        use_document_analysis = agents.get("document_analysis", False)
+        use_web               = agents.get("web", False)
+
+        # Safety net — ensure at least chat fires
         if not any([use_chat, use_rag, use_document_analysis, use_web]):
             use_chat = True
 
@@ -232,7 +225,8 @@ async def intent_router_node(state: GraphState) -> dict:
             use_rag=use_rag,
             use_document_analysis=use_document_analysis,
             use_web=use_web,
-            decision="llm_fallback"
+            decision="llm_semantic_routing",
+            intent=intent
         )
 
     except Exception as e:
