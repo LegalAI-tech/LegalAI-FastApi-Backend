@@ -11,4 +11,13 @@ async def llm_generate(prompt: str) -> str:
     response = await chat_llm.ainvoke(prompt)
     if not response or not response.content:
         raise ValueError("LLM returned empty or null response")
-    return response.content.strip()
+    
+    content = response.content.strip()
+    
+    if content.startswith("```"):
+        content = content.split("```")[1]
+        if content.startswith("json"):
+            content = content[4:]
+        content = content.strip()
+    
+    return content
