@@ -31,10 +31,10 @@ You will receive the existing summary and the latest user message.
 Update the summary to include the new information.
 
 Rules:
-- Keep the total summary under 8 sentences
+- Keep the total summary under 10 sentences
 - Preserve all important legal context from the existing summary
 - Capture the user's intent, statutes discussed, and what was resolved
-- Drop older less-relevant details if needed to stay within 8 sentences
+- Drop older less-relevant details if needed to stay within 10 sentences
 - Return ONLY the updated summary text, no preamble"""),
     ("human",
      """Existing Summary:

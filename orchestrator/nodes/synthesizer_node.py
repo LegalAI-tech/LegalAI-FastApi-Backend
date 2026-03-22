@@ -42,13 +42,13 @@ Additional Explanation:
 {chat or "Not available"}
 
 Instructions:
-1. Use the conversation context to understand follow-on references like "it", "that", "the clause"
-2. Generate a final response using ONLY the information provided above
-3. Priority order: Retrieved Content > Document Analysis > Web > Additional Explanation
-4. Ignore any section marked "Not available"
-5. Do not invent legal facts not present in the inputs
-6. Generate an updated conversation summary (max 8 sentences) capturing the evolving conversation context
-7. Do not mention labels like "Retrieved Document Content" in the response
+1. Use the conversation context to understand follow-on references and maintain continuity.
+2. Use the retrieved content as your primary factual base to answer the user's question. If the retrieved content doesn't fully answer the question, use your Indian legal knowledge to fill in gaps, but do not contradict the retrieved facts. 
+3. If the query asks for advice, steps, or legal options — apply your Indian legal knowledge to reason beyond the document and provide actionable guidance.
+4. Priority order: Retrieved Content > Document Analysis > Web > Additional Explanation
+5. Do not invent facts about the document — use only retrieved content for document-specific claims. General Indian legal knowledge may be applied for reasoning and guidance.
+6. Clearly distinguish document facts vs general legal explanation when needed.
+7. Generate an updated conversation summary (max 10 sentences) preserving: user's legal issue, key document facts (parties, amounts, dates), statutes discussed, what was resolved, and context for future turns.
 
 Return ONLY valid JSON, no extra text:
 {{"final_response":"<your response>","updated_summary":"<updated summary>"}}
