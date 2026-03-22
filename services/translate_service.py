@@ -1,3 +1,5 @@
+from pyexpat.errors import codes
+
 from utils.logger import logger
 from utils.llm_service import llm_generate
 
@@ -43,10 +45,11 @@ def startup_install_languages(supported_codes: list = None):
     if "en" not in codes:
         codes.append("en")
 
-    _INSTALLED_LANGUAGES = {
+    _INSTALLED_LANGUAGES.clear()
+    _INSTALLED_LANGUAGES.update({
         code: LANGUAGE_NAMES.get(code, code.upper())
         for code in codes
-    }
+    })
 
     _INITIALIZED = True
     logger.info(f"Translation service initialized: {list(_INSTALLED_LANGUAGES.keys())}")

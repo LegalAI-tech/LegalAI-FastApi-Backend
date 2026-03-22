@@ -6,10 +6,8 @@ import traceback
 from pathlib import Path
 import asyncio
 from functools import partial
-import re
 from typing import List, Dict, Any, Optional
 import time
-import random
 
 import httpx
 import chromadb
@@ -46,13 +44,19 @@ class RAGService:
         self.MAX_CONTEXT_TOKENS = 8000
         self.MAX_ANALYSIS_TOKENS = 20000
 
-        # Concurrency limiter — prevents Gemini rate limit errors
-        # during parallel LLM calls
-        self._llm_semaphore = asyncio.Semaphore(5)
+        # Class-level RAG constants
+        self.RAG_DIRECT_THRESHOLD = 4
+        self.RAG_BATCH_SIZE = 4
 
-        # In-memory analysis cache keyed by document_id
-        # Avoids re-running 46s analysis for same document
+        # Lazy-initialized semaphore — prevents Gemini rate limit errors
+        # during parallel LLM calls. Must be created inside async context.
+        self._llm_semaphore: Optional[asyncio.Semaphore] = None
+
+        # In-memory analysis cache keyed by document_id:analysis_mode:top_k
+        # Avoids re-running analysis for same document
+        # Max 100 entries with FIFO eviction
         self._analysis_cache: Dict[str, str] = {}
+        self._analysis_cache_max = 100
 
         logger.info("RAGService instantiated. Call initialize() to load models.")
 
@@ -137,8 +141,11 @@ class RAGService:
     async def _llm_invoke(self, chain, inputs: dict) -> str:
         """
         Semaphore-guarded LLM call.
+        Lazy-initializes semaphore inside async context to avoid event loop issues.
         Ensures max 5 concurrent Gemini requests across all parallel operations.
         """
+        if self._llm_semaphore is None:
+            self._llm_semaphore = asyncio.Semaphore(5)
         async with self._llm_semaphore:
             return await chain.ainvoke(inputs)
 
@@ -298,7 +305,15 @@ class RAGService:
     # ── Ingestion ─────────────────────────────────────────────────────────────
 
     async def _reindex_from_hub(self):
-        """Re-index documents from HF Hub dataset using manual ingestion."""
+        """
+        Re-index documents from HF Hub dataset using manual ingestion.
+
+        Uses filename stem as document_id to ensure the same document always
+        gets the same ID across restarts — keeping BFF-stored IDs valid.
+
+        Parallelizes ingestion of multiple files via asyncio.gather for
+        faster startup reindexing.
+        """
         logger.info("Checking for documents to re-index from HF Hub dataset...")
         try:
             from huggingface_hub import HfApi
@@ -313,6 +328,8 @@ class RAGService:
 
             logger.info(f"Found {len(files_in_repo)} files in Hub dataset")
 
+            # Identify files that need reindexing
+            files_to_reindex = []
             for file_path_in_repo in files_in_repo:
                 filename = Path(file_path_in_repo).name
 
@@ -326,31 +343,65 @@ class RAGService:
                     logger.info(f"Skipping '{filename}', already indexed")
                     continue
 
-                logger.info(f"Re-indexing: '{filename}'")
-                local_file_path = await self._download_with_retry(
-                    repo_id, file_path_in_repo
-                )
-                await self._manual_ingest_file(local_file_path, filename)
+                files_to_reindex.append((file_path_in_repo, filename))
+
+            if not files_to_reindex:
+                logger.info("All documents already indexed. No reindexing needed.")
+                self.reindexing_complete = True
+                return
+
+            logger.info(f"Re-indexing {len(files_to_reindex)} files in parallel")
+
+            async def _reindex_one(file_path_in_repo: str, filename: str):
+                try:
+                    logger.info(f"Re-indexing: '{filename}'")
+                    local_file_path = await self._download_with_retry(
+                        repo_id, file_path_in_repo
+                    )
+                    # Use filename stem as document_id — this IS the original
+                    # upload UUID stored by the BFF, ensuring ID consistency
+                    # across server restarts
+                    document_id = Path(filename).stem
+                    await self._manual_ingest_file(
+                        local_file_path, filename, document_id=document_id
+                    )
+                except Exception as e:
+                    logger.error(f"Failed to reindex '{filename}': {e}", exc_info=True)
+
+            await asyncio.gather(
+                *[_reindex_one(fp, fn) for fp, fn in files_to_reindex]
+            )
+
+            self.reindexing_complete = True
+            logger.info("Re-indexing completed for all pending files")
 
         except Exception as e:
             logger.error(f"Failed to re-index from Hub dataset: {e}", exc_info=True)
             raise
 
-    async def _manual_ingest_file(self, file_path: str, filename: str) -> str:
-        """Manual ingestion of a trusted local file."""
+    async def _manual_ingest_file(
+        self,
+        file_path: str,
+        filename: str,
+        document_id: Optional[str] = None
+    ) -> str:
+        """
+        Manual ingestion of a trusted local file.
+        Accepts optional document_id for deterministic ID assignment during reindex.
+        """
         logger.info(f"Manual ingestion requested for '{filename}'")
         try:
             docs = SimpleDirectoryReader(input_files=[file_path]).load_data()
             logger.info(f"DEBUG: Loaded {len(docs)} docs from {filename}")
 
-            # Generate a deterministic content_hash from the file path for reindex path
             with open(file_path, "rb") as f:
                 content_hash = hashlib.sha256(f.read()).hexdigest()
 
             return await self._ingest_loaded_documents(
                 documents=docs,
                 filename=filename,
-                content_hash=content_hash
+                content_hash=content_hash,
+                document_id=document_id
             )
         except Exception as e:
             logger.error(
@@ -470,6 +521,7 @@ class RAGService:
         """
         Core ingestion pipeline.
         Assumes documents are already loaded via SimpleDirectoryReader.
+        document_id is optional — generates new UUID if not provided.
         """
         document_id = document_id or str(uuid.uuid4())
         logger.info(
@@ -650,7 +702,10 @@ class RAGService:
                 contexts.append(content)
                 total_tokens += estimated_tokens
 
-            # ── Source generation (always from all retrieved contexts) ─────────
+            # ── Source generation ─────────────────────────────────────────────
+            # Sources returned for debugging and future UI display
+            # Synthesizer currently does not append them to final_response
+            # but they are available in agent_outputs.rag_agent.sources
 
             sources = "\n---\n".join([
                 f"Source {i + 1}: {text[:150]}..."
@@ -659,16 +714,8 @@ class RAGService:
             ])
 
             # ── LLM execution — parallel map-reduce for large context ─────────
-            #
-            # THRESHOLD: If contexts fit in a single LLM call comfortably (≤4
-            # chunks), send them all at once — single call is faster.
-            # If contexts are large (>4 chunks), split into batches, answer each
-            # batch in parallel, then synthesize — same pattern as
-            # _summarization_analysis. Reduces 36s → ~5-8s for large documents.
 
-            DIRECT_THRESHOLD = 4
-
-            if len(contexts) <= DIRECT_THRESHOLD:
+            if len(contexts) <= self.RAG_DIRECT_THRESHOLD:
                 # ── Direct path — single LLM call ─────────────────────────────
                 context_text = "\n\n".join(contexts)
 
@@ -691,15 +738,6 @@ class RAGService:
 
             else:
                 # ── Map-Reduce path — parallel batch LLM calls ────────────────
-                #
-                # Map: each batch of chunks answers the query independently
-                # Reduce: one final LLM call synthesizes the batch answers
-                #
-                # For 13 chunks (4 batches × ~4s each):
-                #   Before: ~36s sequential
-                #   After:  ~6-8s parallel
-
-                batch_size = 4
 
                 map_prompt = ChatPromptTemplate.from_messages([
                     ("system", llm_prompt + "\n\nContext:\n{context}"),
@@ -707,17 +745,15 @@ class RAGService:
                 ])
                 map_chain = map_prompt | self.flash_llm | StrOutputParser()
 
-                # Build batches
                 batches = []
-                for i in range(0, len(contexts), batch_size):
-                    batch_contexts = contexts[i:i + batch_size]
+                for i in range(0, len(contexts), self.RAG_BATCH_SIZE):
+                    batch_contexts = contexts[i:i + self.RAG_BATCH_SIZE]
                     batch_text = "\n\n".join(batch_contexts)
                     batch_text = self._trim_content_to_token_limit(
                         batch_text, self.MAX_CONTEXT_TOKENS
                     )
                     batches.append(batch_text)
 
-                # Map — run all batches concurrently
                 async def _map_batch(batch_text: str) -> str:
                     try:
                         return await self._llm_invoke(
@@ -737,7 +773,6 @@ class RAGService:
                     *[_map_batch(batch) for batch in batches]
                 )
 
-                # Filter out empty/not-found batch answers
                 useful_answers = [
                     a for a in batch_answers
                     if a and "not found in this section" not in a.lower()
@@ -746,9 +781,7 @@ class RAGService:
                 if not useful_answers:
                     useful_answers = list(batch_answers)
 
-                # Reduce — synthesize batch answers into final answer
                 if len(useful_answers) == 1:
-                    # Only one batch had useful content — no synthesis needed
                     answer = useful_answers[0]
                 else:
                     reduce_prompt = ChatPromptTemplate.from_messages([
@@ -803,7 +836,6 @@ class RAGService:
                 "sources": "",
                 "status": "error"
             }
-        
 
     async def get_suggestions_for_document(
         self,
@@ -826,7 +858,8 @@ class RAGService:
             return "Error: Analysis service not initialized."
 
         # ── Cache check ───────────────────────────────────────────────────────
-        cache_key = f"{document_id}:{analysis_mode}"
+        # Cache key includes similarity_top_k to prevent wrong cache hits
+        cache_key = f"{document_id}:{analysis_mode}:{similarity_top_k}"
         if cache_key in self._analysis_cache:
             logger.info(
                 f"[AnalysisCache] Cache hit for document_id={document_id} "
@@ -848,8 +881,6 @@ class RAGService:
                     "Error: Could not retrieve document content for analysis. "
                     "The document may still be processing."
                 )
-
-            # ── Fetch chunks if not provided ──────────────────────────────────
 
             if selected_nodes is None:
                 query_result = await self._vector_store_query(
@@ -874,8 +905,6 @@ class RAGService:
 
             logger.info(f"Retrieved {len(nodes)} chunks for analysis")
 
-            # ── Execute analysis ──────────────────────────────────────────────
-
             if analysis_mode == "direct":
                 full_content = "\n\n".join(node.get_content() for node in nodes)
                 full_content = self._trim_content_to_token_limit(
@@ -898,7 +927,9 @@ class RAGService:
                 f"using {len(nodes)} chunks"
             )
 
-            # ── Store in cache ────────────────────────────────────────────────
+            # ── Store in cache with FIFO eviction ─────────────────────────────
+            if len(self._analysis_cache) >= self._analysis_cache_max:
+                self._analysis_cache.pop(next(iter(self._analysis_cache)))
             self._analysis_cache[cache_key] = analysis
 
             return analysis
@@ -931,11 +962,7 @@ class RAGService:
     async def _summarization_analysis(self, selected_nodes: List) -> str:
         """
         Summarization-based analysis for medium documents.
-
-        OPTIMIZED: All batch LLM calls run concurrently via asyncio.gather
-        instead of sequentially. For 13 chunks (5 batches × ~5s each):
-            Before: ~33-46s sequential
-            After:  ~5-8s parallel
+        All batch LLM calls run concurrently via asyncio.gather.
         """
         summarize_prompt = ChatPromptTemplate.from_template(
             "Summarize the key legal points, facts, parties, dates, and important "
@@ -944,7 +971,6 @@ class RAGService:
         )
         summarize_chain = summarize_prompt | self.flash_llm | StrOutputParser()
 
-        # Build all batches upfront
         batch_size = 3
         batches = []
         for i in range(0, len(selected_nodes), batch_size):
@@ -957,7 +983,6 @@ class RAGService:
             )
             batches.append((i, batch_content))
 
-        # Run all batch summarizations concurrently
         async def _summarize_batch(batch_idx: int, content: str) -> str:
             try:
                 return await self._llm_invoke(
@@ -978,7 +1003,6 @@ class RAGService:
             *[_summarize_batch(idx, content) for idx, content in batches]
         )
 
-        # Combine summaries for final synthesis call
         combined_summaries = "\n\n--- Summary Section ---\n\n".join(summaries)
         combined_summaries = self._trim_content_to_token_limit(
             combined_summaries, self.MAX_ANALYSIS_TOKENS
@@ -1004,11 +1028,7 @@ class RAGService:
     async def _section_based_analysis(self, selected_nodes: List) -> str:
         """
         Section-based analysis for large documents.
-
-        OPTIMIZED: All section LLM calls run concurrently via asyncio.gather
-        instead of sequentially. For 3 sections × ~5s each:
-            Before: ~15s sequential
-            After:  ~5s parallel
+        All section LLM calls run concurrently via asyncio.gather.
         """
         sections = self._extract_document_sections(selected_nodes)
 
@@ -1019,7 +1039,6 @@ class RAGService:
         )
         section_chain = section_prompt | self.flash_llm | StrOutputParser()
 
-        # Build section tasks — skip empty sections
         non_empty_sections = {
             name: nodes
             for name, nodes in sections.items()
@@ -1050,7 +1069,6 @@ class RAGService:
             f"[SectionAnalysis] Running {len(non_empty_sections)} section(s) concurrently"
         )
 
-        # Run all section analyses concurrently
         results = await asyncio.gather(
             *[
                 _analyze_section(name, nodes)
@@ -1060,7 +1078,6 @@ class RAGService:
 
         section_analyses = dict(results)
 
-        # Combine section analyses preserving original order
         combined_analysis = "\n\n--- Section Analysis ---\n\n".join([
             f"**{section_name.replace('_', ' ').title()}:**\n{analysis}"
             for section_name, analysis in section_analyses.items()
@@ -1091,4 +1108,3 @@ class RAGService:
 
 # Global instance
 rag_service = RAGService()
-
