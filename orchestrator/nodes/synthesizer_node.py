@@ -8,14 +8,6 @@ from utils.constants import SYNTHESIZER_NODE
 import json
 
 
-def _format_sources(rag_sources) -> str:
-    if not rag_sources:
-        return ""
-    if isinstance(rag_sources, list):
-        return "\n".join(rag_sources)
-    return str(rag_sources)
-
-
 async def _llm_synthesize(
     query: str,
     previous_summary: str,
@@ -210,9 +202,6 @@ async def synthesizer_node(state: GraphState) -> dict:
                 updated_summary = entry
 
             mode = "fallback"
-
-        if rag_sources:
-            final_response += f"\n\nSources:\n{_format_sources(rag_sources)}"
 
         return {
             "final_response": final_response,
