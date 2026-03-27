@@ -8,50 +8,89 @@ from utils.constants import SYNTHESIZER_NODE
 import json
 
 
+import json
+import logging
+
+logger = logging.getLogger(__name__)
+
 async def _llm_synthesize(
     query: str,
     previous_summary: str,
+    workspace_memory: dict | None = None,
     rag: str = None,
     analysis: str = None,
     web: str = None,
     chat: str = None
-) -> tuple[str, str]:
-    """
-    Single LLM call that produces both final_response and updated_summary.
-    Used for all non-chat paths — takes previous_summary + node outputs
-    and frames a contextually aware response.
-    """
+) -> tuple[str, str, dict | None]:
+    
+    context_blocks = []
+    
+    if previous_summary:
+        context_blocks.append(f"<conversation_history>\n{previous_summary}\n</conversation_history>")
+        
+    if workspace_memory:
+        context_blocks.append(f"""<workspace_context>
+Party Summary: {workspace_memory.get('party_summary', '')}
+Fact Chronology: {workspace_memory.get('fact_chronology', '')}
+Legal Issues: {workspace_memory.get('legal_issues', '')}
+Key Dates: {workspace_memory.get('key_dates', '')}
+Lawyer Notes: {workspace_memory.get('lawyer_notes', '')}
+AI Case Summary: {workspace_memory.get('ai_summary', '')}
+</workspace_context>""")
+
+    if rag:
+        context_blocks.append(f"<retrieved_documents>\n{rag}\n</retrieved_documents>")
+    if analysis:
+        context_blocks.append(f"<document_analysis>\n{analysis}\n</document_analysis>")
+    if web:
+        context_blocks.append(f"<web_information>\n{web}\n</web_information>")
+    if chat:
+        context_blocks.append(f"<additional_explanation>\n{chat}\n</additional_explanation>")
+
+    joined_context = "\n\n".join(context_blocks)
+
+    if workspace_memory:
+        json_schema = """{
+  "final_response": "<your detailed response to the user>",
+  "updated_summary": "<max 10 sentence updated conversation summary>",
+  "workspace_updates": {
+    "legalIssues": "<string: updated key legal issues>",
+    "factChronology": "<string: updated chronological facts>",
+    "keyDates": ["<string: date 1>", "<string: date 2>"],
+    "aiSummary": "<string: updated concise case understanding>"
+  }
+}"""
+        workspace_instruction = "- Only include new or improved information in workspace_updates. Do not remove existing workspace information unless directly contradicted by new facts."
+    else:
+        json_schema = """{
+  "final_response": "<your detailed response to the user>",
+  "updated_summary": "<max 10 sentence updated conversation summary>"
+}"""
+        workspace_instruction = ""
+
+
     prompt = f"""You are a professional Indian legal AI assistant named 'Nyay Mitra'.
 
-Conversation Context (prior turns):
-{previous_summary or "No prior conversation."}
+{joined_context}
 
-User Query:
+<user_query>
 {query}
+</user_query>
 
-Retrieved Document Content:
-{rag or "Not available"}
+<instructions>
+1. Analyze the <user_query> using the provided context blocks.
+2. Primary Factual Base: Rely on <retrieved_documents> first. If they don't fully answer the question, use your Indian legal knowledge to fill in gaps, but NEVER contradict the retrieved facts.
+3. Legal Reasoning: If the query asks for advice, steps, or legal options, apply your Indian legal knowledge to reason beyond the documents and provide actionable guidance.
+4. Priority of information: <retrieved_documents> > <document_analysis> > <web_information> > <additional_explanation>.
+5. Do not invent facts about the document. Clearly distinguish document facts vs. general legal explanation in your response.
+6. Generate an updated conversation summary (max 10 sentences) preserving: user's legal issue, key document facts (parties, amounts, dates), statutes discussed, what was resolved, and context for future turns.
+{workspace_instruction}
+7. Return ONLY valid JSON matching the exact schema below. Do not include markdown formatting, preambles, or explanations outside the JSON.
+</instructions>
 
-Document Analysis:
-{analysis or "Not available"}
-
-Web Information:
-{web or "Not available"}
-
-Additional Explanation:
-{chat or "Not available"}
-
-Instructions:
-1. Use the conversation context to understand follow-on references and maintain continuity.
-2. Use the retrieved content as your primary factual base to answer the user's question. If the retrieved content doesn't fully answer the question, use your Indian legal knowledge to fill in gaps, but do not contradict the retrieved facts. 
-3. If the query asks for advice, steps, or legal options — apply your Indian legal knowledge to reason beyond the document and provide actionable guidance.
-4. Priority order: Retrieved Content > Document Analysis > Web > Additional Explanation
-5. Do not invent facts about the document — use only retrieved content for document-specific claims. General Indian legal knowledge may be applied for reasoning and guidance.
-6. Clearly distinguish document facts vs general legal explanation when needed.
-7. Generate an updated conversation summary (max 10 sentences) preserving: user's legal issue, key document facts (parties, amounts, dates), statutes discussed, what was resolved, and context for future turns.
-
-Return ONLY valid JSON, no extra text:
-{{"final_response":"<your response>","updated_summary":"<updated summary>"}}
+<expected_json_schema>
+{json_schema}
+</expected_json_schema>
 """
 
     try:
@@ -63,18 +102,19 @@ Return ONLY valid JSON, no extra text:
         clean = raw.strip()
         if clean.startswith("```"):
             clean = clean.split("```")[1]
-            if clean.startswith("json"):
+            if clean.lower().startswith("json"):
                 clean = clean[4:]
         clean = clean.strip()
 
         data = json.loads(clean)
         final_response  = data.get("final_response", "").strip()
         updated_summary = data.get("updated_summary", "").strip()
+        workspace_updates = data.get("workspace_updates")
 
         if not final_response:
             raise RuntimeError("LLM returned empty final_response")
 
-        return final_response, updated_summary
+        return final_response, updated_summary, workspace_updates
 
     except Exception as e:
         logger.warning(f"[SynthesizerNode] LLM synthesis failed: {e}, using fallback")
@@ -94,14 +134,16 @@ async def synthesizer_node(state: GraphState) -> dict:
             }]
         }
 
-    query            = state.get("translated_query") or state.get("query")
+    query = state.get("translated_query") or state.get("query")
     previous_summary = state.get("previous_summary") or ""
+    normalized_workspace_memory = state.get("normalized_workspace_memory")
 
     try:
 
+        is_workspace = bool(state.get("matter_id"))
+
         chat        = state.get("chat_response")
         rag         = state.get("rag_answer")
-        rag_sources = state.get("rag_sources")
         analysis    = state.get("document_analysis")
         web         = state.get("web_results")
 
@@ -132,9 +174,7 @@ async def synthesizer_node(state: GraphState) -> dict:
             }
 
         # Chat only
-        # Chat agent already used previous_summary internally and generated
-        # a rich LLM summary. Pass both through directly — no override needed.
-        if set(active_sources.keys()) == {"chat"}:
+        if set(active_sources.keys()) == {"chat"} and not is_workspace:
             return {
                 "final_response": chat,
                 "updated_summary": state.get("updated_summary"),
@@ -152,7 +192,7 @@ async def synthesizer_node(state: GraphState) -> dict:
         # Synthesizer takes previous_summary + all node outputs and frames:
         # 1. final_response — contextually aware, handles follow-on references
         # 2. updated_summary — rolling summary updated with this turn
-        # Single LLM call handles both.
+        # 3. workspace_updates — if workspace context is present, selectively update key fields with new information
         logger.info(
             f"[SynthesizerNode] Synthesizing with context — "
             f"sources: {list(active_sources.keys())}"
@@ -161,9 +201,10 @@ async def synthesizer_node(state: GraphState) -> dict:
         mode = "llm"
 
         try:
-            final_response, updated_summary = await _llm_synthesize(
+            final_response, updated_summary, workspace_updates = await _llm_synthesize(
                 query=query,
                 previous_summary=previous_summary,
+                workspace_memory=normalized_workspace_memory,
                 rag=rag,
                 analysis=analysis,
                 web=web,
@@ -203,7 +244,9 @@ async def synthesizer_node(state: GraphState) -> dict:
 
             mode = "fallback"
 
-        return {
+            workspace_updates = None
+
+        result = {
             "final_response": final_response,
             "updated_summary": updated_summary,
             "executed_nodes": {NODE_NAME},
@@ -212,9 +255,17 @@ async def synthesizer_node(state: GraphState) -> dict:
                 "node": NODE_NAME,
                 "status": "completed",
                 "mode": mode,
-                "sources_used": list(active_sources.keys())
+                "sources_used": list(active_sources.keys()),
+                "workspace": is_workspace
             }]
         }
+
+        # ADDITION (non-breaking)
+        if is_workspace and workspace_updates:
+            result["workspace_updates"] = workspace_updates
+
+        return result
+
 
     except Exception as e:
 

@@ -34,6 +34,7 @@ class AgentChatResponse(BaseModel):
     response: str = Field(..., description="Agent's response")
     session_id: str = Field(..., description="Session ID")
     updated_summary: Optional[str] = Field(None, description="Updated conversation summary — store and pass back as previous_summary next turn")
+    workspace_updates: Optional[Dict[str, Any]] = Field(None, description="Updates to workspace memory")
     agents_used: Optional[List[str]] = Field(None, description="Agents used in processing")
     execution_trace: Optional[List[Any]] = Field(None, description="Agent reasoning trace")
     agent_outputs: Optional[Dict[str, Any]] = Field(None, description="Raw outputs from each agent")
@@ -97,6 +98,7 @@ async def agent_chat(req: AgentChatRequest):
             response=result.get("final_response") or "No response generated.",
             session_id=session_id,
             updated_summary=result.get("updated_summary"),
+            workspace_updates=result.get("workspace_updates"),
             agents_used=result.get("agents_used") or [],
             execution_trace=result.get("execution_trace") or [],
             agent_outputs=result.get("agent_outputs") or {},

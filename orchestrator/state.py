@@ -33,8 +33,11 @@ class GraphState(TypedDict, total=False):
     history: Optional[List[dict]]
     previous_summary: Optional[str]
 
+    # Workspace fields
     matter_id: Optional[str]
     workspace_memory: Optional[Dict[str, Any]]
+    normalized_workspace_memory: Optional[Dict[str, Any]]
+    workspace_updates: Optional[Dict[str, Any]]
 
     # Language Processing
     detected_language: Optional[str]
