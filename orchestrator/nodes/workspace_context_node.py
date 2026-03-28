@@ -48,6 +48,8 @@ async def workspace_context_node(state: GraphState) -> dict:
                 f"[WorkspaceContextNode] Workspace detected for matter_id={matter_id}"
             )
 
+            updates["matter_id"] = matter_id
+
             if workspace_memory:
 
                 normalized_workspace_memory = {
