@@ -100,13 +100,33 @@ AI Case Summary: {workspace_memory.get('ai_summary', '')}
 
         # Strip markdown code fences if present
         clean = raw.strip()
-        if clean.startswith("```"):
-            clean = clean.split("```")[1]
+
+        # Remove markdown fences anywhere
+        if "```" in clean:
+            parts = clean.split("```")
+            clean = parts[1] if len(parts) > 1 else parts[0]
+
             if clean.lower().startswith("json"):
                 clean = clean[4:]
+
         clean = clean.strip()
 
-        data = json.loads(clean)
+        # Extract only JSON portion (safe guard)
+        start = clean.find("{")
+        end = clean.rfind("}")
+
+        if start != -1 and end != -1:
+            clean = clean[start:end + 1]
+
+        # Fix common JSON issues
+        clean = clean.replace(",}", "}").replace(",]", "]")
+
+        try:
+            data = json.loads(clean)
+        except json.JSONDecodeError as e:
+            logger.error(f"[SynthesizerNode] JSON parse failed:\n{clean}")
+            raise
+        
         final_response  = data.get("final_response", "").strip()
         updated_summary = data.get("updated_summary", "").strip()
         workspace_updates = data.get("workspace_updates")
