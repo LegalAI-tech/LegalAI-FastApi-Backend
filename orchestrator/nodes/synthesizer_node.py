@@ -28,7 +28,7 @@ async def _llm_synthesize(
     if previous_summary:
         context_blocks.append(f"<conversation_history>\n{previous_summary}\n</conversation_history>")
         
-    if workspace_memory:
+    if workspace_memory is not None:
         context_blocks.append(f"""<workspace_context>
 Party Summary: {workspace_memory.get('party_summary', '')}
 Fact Chronology: {workspace_memory.get('fact_chronology', '')}
@@ -49,7 +49,7 @@ AI Case Summary: {workspace_memory.get('ai_summary', '')}
 
     joined_context = "\n\n".join(context_blocks)
 
-    if workspace_memory:
+    if workspace_memory is not None:
         json_schema = """{
   "final_response": "<your detailed response to the user>",
   "updated_summary": "<max 10 sentence updated conversation summary>",
@@ -161,6 +161,8 @@ async def synthesizer_node(state: GraphState) -> dict:
     try:
 
         is_workspace = bool(state.get("matter_id"))
+        if is_workspace and not normalized_workspace_memory:
+            normalized_workspace_memory = {}
 
         chat        = state.get("chat_response")
         rag         = state.get("rag_answer")
