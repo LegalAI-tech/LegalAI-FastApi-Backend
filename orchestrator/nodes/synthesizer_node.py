@@ -74,33 +74,105 @@ def _validate_workspace_updates(raw: dict | None) -> dict | None:
 
 def _parse_llm_json(raw: str) -> dict:
     """
-    Robustly extract and parse a JSON object from LLM output,
-    handling markdown fences and trailing-comma artefacts.
+    Robustly extract and parse a JSON object from LLM output.
+
+    Handles:
+    - markdown fences
+    - extra text before/after JSON
+    - trailing commas
+    - raw newlines/tabs inside JSON strings
     """
-    clean = raw.strip()
+    if raw is None:
+        raise RuntimeError("LLM output is empty")
 
-    # Strip markdown fences
-    if "```" in clean:
-        parts = clean.split("```")
-        clean = parts[1] if len(parts) > 1 else parts[0]
-        if clean.lower().startswith("json"):
-            clean = clean[4:]
-        clean = clean.strip()
+    text = str(raw).strip()
 
-    # Extract outermost JSON object
-    start = clean.find("{")
-    end   = clean.rfind("}")
-    if start == -1 or end == -1:
-        raise RuntimeError(f"No JSON object found in LLM output: {clean[:200]}")
-    clean = clean[start:end + 1]
+    # Remove markdown fences if present
+    if "```" in text:
+        parts = text.split("```")
+        # Prefer the fenced block that most likely contains JSON
+        fenced = next((p for p in parts if "{" in p), parts[-1] if parts else text)
+        text = fenced.strip()
+        if text.lower().startswith("json"):
+            text = text[4:].strip()
 
-    # Repair common JSON artefacts
+    # Find the first complete top-level JSON object using brace matching
+    start = text.find("{")
+    if start == -1:
+        raise RuntimeError(f"No JSON object found in LLM output: {text[:200]}")
+
+    in_string = False
+    escape = False
+    depth = 0
+    end = -1
+
+    for i in range(start, len(text)):
+        ch = text[i]
+
+        if in_string:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+        else:
+            if ch == '"':
+                in_string = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    end = i
+                    break
+
+    if end == -1:
+        raise RuntimeError(f"Incomplete JSON object in LLM output: {text[start:start+300]}")
+
+    clean = text[start:end + 1]
+
+    # Remove trailing commas before closing braces/brackets
     clean = clean.replace(",}", "}").replace(",]", "]")
+
+    # Escape raw control characters inside quoted strings
+    def _escape_control_chars_inside_strings(s: str) -> str:
+        out = []
+        in_string = False
+        escape = False
+
+        for ch in s:
+            if in_string:
+                if escape:
+                    out.append(ch)
+                    escape = False
+                elif ch == "\\":
+                    out.append(ch)
+                    escape = True
+                elif ch == '"':
+                    out.append(ch)
+                    in_string = False
+                elif ch == "\n":
+                    out.append("\\n")
+                elif ch == "\r":
+                    continue
+                elif ch == "\t":
+                    out.append("\\t")
+                else:
+                    out.append(ch)
+            else:
+                out.append(ch)
+                if ch == '"':
+                    in_string = True
+
+        return "".join(out)
+
+    clean = _escape_control_chars_inside_strings(clean)
 
     try:
         return json.loads(clean)
     except json.JSONDecodeError:
-        logger.error(f"[SynthesizerNode] JSON parse failed:\n{clean[:500]}")
+        logger.error(f"[SynthesizerNode] JSON parse failed:\n{clean[:1000]}")
         raise RuntimeError("JSON parse failed after cleanup")
 
 
