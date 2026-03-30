@@ -152,7 +152,7 @@ async def _llm_synthesize(
   "workspace_updates": {
     "legalIssues": "<string or null — only if legal issues are clearly identifiable from the query>",
     "factChronology": "<string or null — only if a chronology of facts is present>",
-    "keyDates": ["<YYYY-MM-DD>"] or [] — only dates explicitly mentioned, empty array if none,
+    "keyDates": ["<YYYY-MM-DD>"] or [],
     "aiSummary": "<string — always populate with your understanding of the matter so far>",
     "partySummary": "<string or null — only if parties are clearly identified>"
   }
@@ -171,7 +171,7 @@ async def _llm_synthesize(
   "workspace_updates": {
     "legalIssues": "<string or null — updated key legal issues, null if no new information>",
     "factChronology": "<string or null — updated chronological facts, null if no new information>",
-    "keyDates": ["<YYYY-MM-DD>"] or [] — only newly mentioned dates, empty array if none,
+    "keyDates": ["<YYYY-MM-DD>"] or [],
     "aiSummary": "<string or null — updated case understanding, null if unchanged>",
     "partySummary": "<string or null — updated party details, null if unchanged>"
   }
@@ -324,7 +324,10 @@ async def synthesizer_node(state: GraphState) -> dict:
             )
 
         except Exception:
-            logger.warning("[SynthesizerNode] LLM synthesis failed — using rule-based fallback")
+            logger.warning(
+                f"[SynthesizerNode] LLM synthesis failed — using rule-based fallback",
+                exc_info=True
+            )
 
             # Response: full content, priority order, no truncation
             parts = [s for s in [rag, chat, web, analysis] if s]
@@ -344,7 +347,8 @@ async def synthesizer_node(state: GraphState) -> dict:
             if is_workspace:
                 logger.error(
                     "[SynthesizerNode] Workspace update skipped due to LLM failure. "
-                    f"matter_id={state.get('matter_id')} — workspace may be stale for this turn."
+                    f"matter_id={state.get('matter_id')} — workspace may be stale for this turn.",
+                    exc_info=True
                 )
 
         result = {
