@@ -205,7 +205,7 @@ async def _llm_synthesize(
 5. Do not invent facts. Clearly distinguish document facts vs general legal explanation in your response.
 6. Generate an updated conversation summary (max 10 sentences) preserving: user's legal issue, key facts (parties, amounts, dates), statutes discussed, what was resolved, and context for future turns.
 {workspace_instruction}
-7. Return ONLY a valid JSON object. No markdown, no newlines inside string values, no text outside the JSON.
+7. Return ONLY a valid JSON object. No markdown or text outside the JSON.
 </instructions>
 
 <expected_json_schema>
