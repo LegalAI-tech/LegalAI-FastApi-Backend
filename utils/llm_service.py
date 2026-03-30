@@ -1,4 +1,3 @@
-import re
 from langchain_google_genai import ChatGoogleGenerativeAI
 from utils.config import settings
 
@@ -6,15 +5,8 @@ from utils.config import settings
 chat_llm = ChatGoogleGenerativeAI(
     model="gemini-2.5-flash",
     google_api_key=settings.GEMINI_API_KEY,
-    temperature=0.7
+    temperature=0.2   # keep lower for structured output stability
 )
-
-
-def _extract_json(text: str) -> str:
-    match = re.search(r"\{.*?\}", text, re.DOTALL)
-    if match:
-        return match.group(0)
-    return text
 
 
 async def llm_generate(prompt: str) -> str:
@@ -26,12 +18,16 @@ async def llm_generate(prompt: str) -> str:
 
     content = response.content.strip()
 
-    # remove markdown code blocks if present
-    if content.startswith("```"):
-        content = content.strip("`")
+    # Remove markdown fences only
+    if "```" in content:
+        parts = content.split("```")
+
+        # choose block most likely containing JSON
+        content = next(
+            (p for p in parts if "{" in p),
+            content
+        )
+
         content = content.replace("json", "", 1).strip()
 
-    # extract JSON object
-    content = _extract_json(content)
-
-    return content.strip()
+    return content
