@@ -46,7 +46,7 @@ def _render_workspace_block(workspace_memory: dict) -> str:
 def _validate_workspace_updates(raw: dict | None) -> dict | None:
     """
     - Discard if not a dict.
-    - Coerce keyDates to a list if the LLM returned a string.
+    - Coerce key_dates to a list if the LLM returned a string.
     - Strip null / empty / empty-list values so follow-on turns never
       overwrite good existing data with blanks.
     - Return None if nothing survives.
@@ -58,10 +58,10 @@ def _validate_workspace_updates(raw: dict | None) -> dict | None:
         logger.warning("[SynthesizerNode] workspace_updates is not a dict — discarding")
         return None
 
-    # Coerce keyDates
-    key_dates = raw.get("keyDates")
+    # Coerce key_dates
+    key_dates = raw.get("key_dates")
     if key_dates is not None and not isinstance(key_dates, list):
-        raw["keyDates"] = [str(key_dates)]
+        raw["key_dates"] = [str(key_dates)]
 
     # Strip null / empty / empty-list fields
     cleaned = {
@@ -150,11 +150,11 @@ async def _llm_synthesize(
   "final_response": "<your detailed response — plain text only, no markdown>",
   "updated_summary": "<max 10 sentence updated conversation summary, plain text>",
   "workspace_updates": {
-    "legalIssues": "<string or null — only if legal issues are clearly identifiable from the query>",
-    "factChronology": "<string or null — only if a chronology of facts is present>",
-    "keyDates": ["<YYYY-MM-DD>"] or [],
-    "aiSummary": "<string — always populate with your understanding of the matter so far>",
-    "partySummary": "<string or null — only if parties are clearly identified>"
+    "legal_issues": "<string or null — only if legal issues are clearly identifiable from the query>",
+    "fact_chronology": "<string or null — only if a chronology of facts is present>",
+    "key_dates": ["<YYYY-MM-DD>"] or [],
+    "ai_summary": "<string — always populate with your understanding of the matter so far>",
+    "party_summary": "<string or null — only if parties are clearly identified>"
   }
 }"""
             workspace_instruction = (
@@ -162,18 +162,18 @@ async def _llm_synthesize(
                 "- Populate workspace_updates ONLY with information you can confidently infer from the query and your response.\n"
                 "- If a field cannot be determined yet, set it to null.\n"
                 "- Do NOT fabricate dates, party names, or facts not present in the query or context.\n"
-                "- aiSummary must always be populated as it anchors all future turns."
+                "- ai_summary must always be populated as it anchors all future turns."
             )
         else:
             json_schema = """{
   "final_response": "<your detailed response — plain text only, no markdown>",
   "updated_summary": "<max 10 sentence updated conversation summary, plain text>",
   "workspace_updates": {
-    "legalIssues": "<string or null — updated key legal issues, null if no new information>",
-    "factChronology": "<string or null — updated chronological facts, null if no new information>",
-    "keyDates": ["<YYYY-MM-DD>"] or [],
-    "aiSummary": "<string or null — updated case understanding, null if unchanged>",
-    "partySummary": "<string or null — updated party details, null if unchanged>"
+    "legal_issues": "<string or null — updated key legal issues, null if no new information>",
+    "fact_chronology": "<string or null — updated chronological facts, null if no new information>",
+    "key_dates": ["<YYYY-MM-DD>"] or [],
+    "ai_summary": "<string or null — updated case understanding, null if unchanged>",
+    "party_summary": "<string or null — updated party details, null if unchanged>"
   }
 }"""
             workspace_instruction = (
@@ -214,7 +214,7 @@ async def _llm_synthesize(
 """
 
     # Call + parse 
-    raw = await llm_generate(prompt, temperature=0.2)
+    raw = await llm_generate(prompt)
     if not raw:
         raise RuntimeError("LLM returned empty response")
 
