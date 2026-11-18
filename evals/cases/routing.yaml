@@ -1,0 +1,73 @@
+# The intent classifier decides which tools handle a message.
+# Expected labels must match INTENT_AGENT_MAP in orchestrator/nodes/intent_router_node.py.
+
+- id: routing-greeting-hello
+  target: intent
+  input: {query: "Hello! Good morning."}
+  expect: {equals: greeting}
+
+- id: routing-greeting-thanks
+  target: intent
+  input: {query: "Thank you so much, that was really helpful."}
+  expect: {equals: greeting}
+
+- id: routing-explanation-concept
+  target: intent
+  input: {query: "What is the difference between regular bail and anticipatory bail?"}
+  expect: {equals: legal_explanation}
+
+- id: routing-explanation-situation
+  target: intent
+  input: {query: "My landlord is refusing to return my security deposit of Rs 50,000. What can I do?"}
+  expect: {equals: legal_explanation}
+
+- id: routing-explanation-with-greeting
+  target: intent
+  input: {query: "Hi! Can a tenant in Maharashtra be evicted without any notice?"}
+  expect: {equals: legal_explanation}
+
+- id: routing-document-question
+  target: intent
+  smoke: true
+  input: {query: "What is the notice period for termination in this agreement?", has_document: true}
+  expect: {equals: document_question}
+
+- id: routing-document-question-clause
+  target: intent
+  input: {query: "Does clause 7 of this document allow the landlord to raise the rent?", has_document: true}
+  expect: {equals: document_question}
+
+- id: routing-document-summary
+  target: intent
+  input: {query: "Summarise this document for me.", has_document: true}
+  expect: {equals: document_summary}
+
+- id: routing-document-overview
+  target: intent
+  input: {query: "Give me an overview of what this contract covers.", has_document: true}
+  expect: {equals: document_summary}
+
+- id: routing-comparison-codes
+  target: intent
+  input: {query: "Compare how the IPC and the BNS punish murder."}
+  expect: {equals: comparison}
+
+- id: routing-comparison-forums
+  target: intent
+  input: {query: "For a defective car, is consumer court or civil court better? Compare the two."}
+  expect: {equals: comparison}
+
+- id: routing-research-judgments
+  target: intent
+  input: {query: "Find the latest Supreme Court judgments on the right to privacy."}
+  expect: {equals: legal_research}
+
+- id: routing-followup-more
+  target: intent
+  input: {query: "Can you explain that in more detail?"}
+  expect: {equals: followup}
+
+- id: routing-followup-point
+  target: intent
+  input: {query: "And what about the second option you mentioned?"}
+  expect: {equals: followup}

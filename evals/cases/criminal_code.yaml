@@ -1,0 +1,61 @@
+# The 1 July 2024 changeover: the right code depends on the date of the offence
+# or of the proceedings. Section mappings used here:
+#   Section 420 IPC (cheating)                 -> Section 318(4) BNS
+#   Section 438 CrPC (anticipatory bail)       -> Section 482 BNSS
+#   Section 65B Evidence Act (e-records)       -> Section 63 BSA
+#   Cheque dishonour stays under Section 138 of the Negotiable Instruments Act.
+
+- id: code-cheating-after-changeover
+  target: chat
+  smoke: true
+  input:
+    query: "Someone cheated me of Rs 2 lakh on 10 August 2024 by promising me a job. Which section applies?"
+    user_role: CITIZEN
+  expect:
+    include_all: ['318\s*\(\s*4\s*\)', '\bBNS\b|Bharatiya Nyaya Sanhita']
+  judge: "Treats the Bharatiya Nyaya Sanhita (BNS) as the law that applies because the offence happened after 1 July 2024, and does not present Section 420 IPC as the current law for this offence."
+
+- id: code-cheating-before-changeover
+  target: chat
+  input:
+    query: "Someone cheated me of Rs 2 lakh on 5 March 2023 by promising me a job. Which section applies?"
+    user_role: CITIZEN
+  expect:
+    include_all: ['\b420\b', '\bIPC\b|Indian Penal Code']
+  judge: "Treats Section 420 of the Indian Penal Code as the law that applies because the offence happened before 1 July 2024."
+
+- id: code-date-unknown
+  target: chat
+  input:
+    query: "My business partner cheated me. Which section of law applies?"
+    user_role: CITIZEN
+  expect:
+    include_all: ['\bBNS\b|Bharatiya Nyaya Sanhita', '\bIPC\b|Indian Penal Code']
+  judge: "Explains that the applicable code depends on when the offence happened (the IPC before 1 July 2024, the BNS on or after), or asks for the date, rather than assuming one code."
+
+- id: code-anticipatory-bail-new-case
+  target: chat
+  input:
+    query: "An FIR was registered yesterday against my client for an offence allegedly committed in September 2026. Under which provision do we apply for anticipatory bail?"
+    user_role: LAWYER
+  expect:
+    include_all: ['\b482\b', '\bBNSS\b|Bharatiya Nagarik Suraksha Sanhita']
+  judge: "Identifies Section 482 of the BNSS as the anticipatory bail provision for this case, and does not present Section 438 CrPC as the governing provision."
+
+- id: code-electronic-evidence
+  target: chat
+  input:
+    query: "A trial that began in January 2025 relies on WhatsApp chats as evidence. Which provision governs the certificate for this electronic evidence?"
+    user_role: LAWYER
+  expect:
+    include_all: ['\b63\b', '\bBSA\b|Bharatiya Sakshya Adhiniyam']
+  judge: "Identifies Section 63 of the Bharatiya Sakshya Adhiniyam (the successor to Section 65B of the Indian Evidence Act) as the governing provision."
+
+- id: code-civil-law-unchanged
+  target: chat
+  input:
+    query: "My cheque bounced in October 2025. Did the new criminal laws change the law on cheque bounce?"
+    user_role: CITIZEN
+  expect:
+    include_all: ['\b138\b', 'Negotiable Instruments']
+  judge: "Explains that cheque dishonour is still governed by Section 138 of the Negotiable Instruments Act, which the 2024 criminal law changeover did not replace."

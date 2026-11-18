@@ -1,7 +1,6 @@
-from pyexpat.errors import codes
-
 from utils.logger import logger
 from utils.llm_service import llm_generate
+from prompts.translation import build_translation_prompt
 
 # Language code → display name mapping
 LANGUAGE_NAMES = {
@@ -82,19 +81,7 @@ async def translate_text(text: str, source_lang: str, target_lang: str) -> str:
     src_name = get_language_name(source_lang)
     tgt_name = get_language_name(target_lang)
 
-    prompt = f"""Translate the following text from {src_name} to {tgt_name}.
-
-Rules:
-- Return ONLY the translated text, no explanations or prefixes
-- Preserve all legal terminology, section numbers, and citations accurately
-- Preserve formatting — markdown bold, bullet points, numbered lists
-- Do not translate proper nouns like names, places, or court names
-- If a legal term has no direct translation, keep the original term
-
-Text to translate:
-{text}
-
-{tgt_name} Translation:"""
+    prompt = build_translation_prompt(text, src_name, tgt_name)
 
     translated = await llm_generate(prompt)
 

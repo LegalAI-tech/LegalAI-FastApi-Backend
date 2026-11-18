@@ -30,6 +30,10 @@ class GraphState(TypedDict, total=False):
 
     user_role: Optional[str]
 
+    # Owner scope from the verified service token — never from the request body
+    tenant_id: Optional[str]
+    owner_matter_id: Optional[str]
+
     history: Optional[List[dict]]
     previous_summary: Optional[str]
 

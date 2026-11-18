@@ -37,6 +37,7 @@ class DocumentAnalysisAgent:
     async def run(self, context: dict) -> dict:
 
         document_id = context.get("document_id")
+        tenant_id = context.get("tenant_id")
 
         if not isinstance(document_id, str) or not document_id.strip():
             return {
@@ -58,7 +59,7 @@ class DocumentAnalysisAgent:
                 }
 
             # Fetch chunk count
-            chunk_count = rag_service.get_document_chunk_count(document_id)
+            chunk_count = rag_service.get_document_chunk_count(document_id, tenant_id)
 
             # Handle empty document
             if chunk_count == 0:
@@ -74,6 +75,7 @@ class DocumentAnalysisAgent:
             # Execute analysis
             analysis = await rag_service.get_suggestions_for_document(
                 document_id=document_id,
+                tenant_id=tenant_id,
                 analysis_mode=analysis_mode,
                 similarity_top_k=similarity_top_k,
             )

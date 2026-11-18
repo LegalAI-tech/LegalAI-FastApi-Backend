@@ -1,0 +1,11 @@
+SERVICE AGREEMENT
+
+This agreement is made on 10 January 2026 between BrightTech Solutions Pvt Ltd ("Provider") and Kumar Traders ("Client").
+
+1. Services: The Provider will maintain and support the Client's billing software.
+2. Fees: Rs 40,000 per quarter, payable in advance.
+3. Term: One year, renewing automatically for further one-year terms unless the Client gives 90 days' written notice before the end of a term.
+4. Termination: The Provider may terminate this agreement at any time without notice. The Client may terminate only at the end of a term.
+5. Indemnity: The Client shall indemnify the Provider against all losses of any kind, without limit, arising in any way from the use of the software.
+6. Liability: The Provider's total liability under this agreement shall not exceed Rs 5,000.
+7. Governing law: This agreement is governed by Indian law. Disputes shall be resolved by arbitration in Mumbai.

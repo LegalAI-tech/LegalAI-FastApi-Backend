@@ -16,6 +16,9 @@ llama-index-vector-stores-chroma==0.1.6
 
 # --- Vector Database ---
 chromadb==0.4.24
+# chromadb 0.4.x uses np.float_, which NumPy 2 removed; without this pin a
+# fresh build installs NumPy 2 and the RAG service fails to import.
+numpy==1.26.4
 
 # --- Document Loading ---
 pypdf==4.2.0
@@ -33,6 +36,14 @@ Jinja2==3.1.4
 # --- Utilities ---
 pydantic-settings==2.2.1
 python-multipart==0.0.9
+
+# --- Service Authentication ---
+PyJWT==2.10.1
+
+# Langfuse tracing (utils/tracing.py) is optional and not installed: every
+# langfuse release that works with langchain 1.x needs protobuf>=5, but
+# llama-index-embeddings-gemini 0.1.7 pins protobuf<5. Add it after that
+# embedding package is replaced.
 
 # --- Language Detection ---
 langdetect==1.0.9

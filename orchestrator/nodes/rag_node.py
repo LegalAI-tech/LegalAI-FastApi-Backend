@@ -62,7 +62,8 @@ async def rag_node(state: GraphState) -> dict:
 
         result = await rag_agent.run({
             "query": query,
-            "document_id": document_id
+            "document_id": document_id,
+            "tenant_id": state.get("tenant_id")
         })
 
         success = result.get("status") == "success"

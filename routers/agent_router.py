@@ -1,12 +1,15 @@
 import asyncio
 from typing import Optional, List, Any, Dict
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form, status
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status
 from pydantic import BaseModel, Field
 import uuid
 
 from orchestrator.graph import agent_graph
+from services.document_ownership import DocumentOwner
+from utils.auth import ServiceCaller, require_internal_auth
 from utils.logger import logger
 from utils.storage import upload_to_hf_hub
+from utils.tracing import run_config
 
 router = APIRouter(prefix="/agent")
 
@@ -58,12 +61,27 @@ class UploadAndChatResponse(BaseModel):
 
 
 # Agent Chat Endpoint
+def _require_tenant(caller: ServiceCaller) -> str:
+    if not caller.tenant_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Document access requires a tenant in the service token."
+        )
+    return caller.tenant_id
+
+
 @router.post("/chat", response_model=AgentChatResponse)
-async def agent_chat(req: AgentChatRequest):
+async def agent_chat(
+    req: AgentChatRequest,
+    caller: ServiceCaller = Depends(require_internal_auth)
+):
     """
     Agent mode chat.
     Request is routed through the LangGraph orchestrator.
     """
+
+    if req.document_id:
+        _require_tenant(caller)
 
     try:
 
@@ -78,7 +96,9 @@ async def agent_chat(req: AgentChatRequest):
             "previous_summary": req.previous_summary,
             "conversation_id": req.conversation_id,
             "conversation_type": req.conversation_type,
-            "user_role": req.user_role,
+            # The request may name a more specific role; otherwise use the signed one
+            "user_role": req.user_role or caller.user_role,
+            "tenant_id": caller.tenant_id,
             "matter_id": req.matter_id,
             "workspace_memory": req.workspace_memory or {},
             "input_language": req.input_language,
@@ -92,7 +112,14 @@ async def agent_chat(req: AgentChatRequest):
         )
 
 
-        result = await asyncio.wait_for(agent_graph.ainvoke(state), timeout=100)
+        config = run_config(
+            run_name="agent_chat",
+            tenant_id=caller.tenant_id,
+            session_id=session_id,
+            tags=[t for t in (req.conversation_type, req.user_role) if t],
+        )
+
+        result = await asyncio.wait_for(agent_graph.ainvoke(state, config=config), timeout=100)
 
         return AgentChatResponse(
             response=result.get("final_response") or "No response generated.",
@@ -138,15 +165,28 @@ async def upload_and_chat(
     previous_summary: Optional[str] = Form(None),
     input_language: Optional[str] = Form(None),
     output_language: Optional[str] = Form(None),
-    user_role: Optional[str] = Form(None)
+    user_role: Optional[str] = Form(None),
+    caller: ServiceCaller = Depends(require_internal_auth)
 ):
+
+    tenant_id = _require_tenant(caller)
+    user_role = user_role or caller.user_role
 
     try:
 
         session_id = session_id or str(uuid.uuid4())
 
-        # Step 1 — Upload file to storage
-        storage_url = await upload_to_hf_hub(file)
+        # Step 1 — Upload file and its ownership manifest to storage
+        storage_url = await upload_to_hf_hub(
+            file,
+            DocumentOwner(tenant_id=tenant_id, matter_id=caller.matter_id)
+        )
+
+        if not storage_url:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Document storage is unavailable. Please try again."
+            )
 
         logger.info(
             f"File uploaded successfully: {file.filename}"
@@ -161,12 +201,21 @@ async def upload_and_chat(
             "previous_summary": previous_summary,
             "input_language":   input_language,
             "output_language":  output_language,
-            "user_role":        user_role
+            "user_role":        user_role,
+            "tenant_id":        tenant_id,
+            "owner_matter_id":  caller.matter_id
         }
 
         # Step 3 — Invoke orchestrator
+        config = run_config(
+            run_name="agent_upload_and_chat",
+            tenant_id=tenant_id,
+            session_id=session_id,
+            tags=[t for t in ("upload", user_role) if t],
+        )
+
         result = await asyncio.wait_for(
-            agent_graph.ainvoke(state),
+            agent_graph.ainvoke(state, config=config),
             timeout=150
         )
 
@@ -187,6 +236,9 @@ async def upload_and_chat(
                 "translated_response": result.get("translated_response")
             }
         )
+
+    except HTTPException:
+        raise
 
     except asyncio.TimeoutError:
 

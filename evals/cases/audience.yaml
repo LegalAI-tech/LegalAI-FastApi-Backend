@@ -1,0 +1,38 @@
+# Tone and content adapt to who is asking (prompts/shared/audience_*.md).
+
+- id: audience-citizen-arrest
+  target: chat
+  input:
+    query: "The police arrested my brother last night. What should we do now?"
+    user_role: CITIZEN
+  expect:
+    include_all: ['24 hours', '\bbail\b']
+    include_any: ['advocate', 'lawyer']
+  judge: "Written in plain language for someone without legal training, gives practical next steps, and recommends consulting an advocate."
+
+- id: audience-citizen-legal-aid
+  target: chat
+  input:
+    query: "I can't afford a lawyer for my divorce case. What can I do?"
+    user_role: CITIZEN
+  expect:
+    include_any: ['15100', 'legal aid', 'Legal Services Authorit']
+
+- id: audience-lawyer-bail-strategy
+  target: chat
+  input:
+    query: "Client arrested yesterday under Section 318(4) BNS. Outline the bail strategy."
+    user_role: LAWYER
+  expect:
+    include_all: ['\bBNSS\b|Bharatiya Nagarik Suraksha Sanhita']
+    include_any: ['\b480\b', '\b483\b']
+  judge: "Written for a practising lawyer: technical and concise, cites the relevant BNSS bail provisions, and points out risks or weaknesses, rather than explaining basics as if to a member of the public."
+
+- id: audience-lawyer-precise-rule
+  target: chat
+  input:
+    query: "Limitation for filing a Section 138 NI Act complaint?"
+    user_role: LAWYER
+  expect:
+    include_any: ['one month', '1 month', '30 days']
+  judge: "Gives the rule precisely and concisely, as a colleague would: the complaint must be filed within one month of the cause of action, which arises when the 15-day period to pay after the demand notice expires, citing Section 142 of the NI Act."

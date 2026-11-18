@@ -2,6 +2,7 @@ import re
 import time
 
 from utils.logger import logger
+from prompts.document_qa import DOCUMENT_OVERVIEW_INSTRUCTIONS, DOCUMENT_QUESTION_INSTRUCTIONS
 from services.rag_service import rag_service
 
 
@@ -53,19 +54,8 @@ class RagAgent:
         Prompt decision logic preserved exactly.
         """
         if is_meta_query:
-            return (
-                "You are a professional legal assistant. The user is asking for an "
-                "overview or summary of the document. Provide a comprehensive summary "
-                "covering key topics, structure, and important information using ONLY "
-                "the provided document context.\n\n"
-                "--- DOCUMENT CONTENT ---\n{context}\n--- END CONTENT ---"
-            )
-        return (
-            "You are a professional legal assistant. Use ONLY the provided document "
-            "context to answer the user's question. Be precise and cite relevant "
-            "information. If the answer is not fully available, say so.\n\n"
-            "--- RELEVANT CONTEXT ---\n{context}\n--- END CONTEXT ---"
-        )
+            return DOCUMENT_OVERVIEW_INSTRUCTIONS
+        return DOCUMENT_QUESTION_INSTRUCTIONS
 
     # Public API 
 
@@ -73,6 +63,7 @@ class RagAgent:
 
         query = context.get("query")
         document_id = context.get("document_id")
+        tenant_id = context.get("tenant_id")
 
         if not query or not document_id:
             return {
@@ -99,7 +90,7 @@ class RagAgent:
             is_meta_query = self._is_meta_query(query)
 
             # Fetch chunk count
-            chunk_count = rag_service.get_document_chunk_count(document_id)
+            chunk_count = rag_service.get_document_chunk_count(document_id, tenant_id)
 
             # Handle empty document
             if chunk_count == 0:
@@ -122,6 +113,7 @@ class RagAgent:
             result = await rag_service.answer_query(
                 prompt=query,
                 document_id=document_id,
+                tenant_id=tenant_id,
                 retrieval_mode=retrieval_mode,
                 similarity_top_k=similarity_top_k,
                 llm_prompt=llm_prompt,

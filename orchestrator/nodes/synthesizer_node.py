@@ -1,13 +1,11 @@
 import json
-import logging
 
 from orchestrator.state import GraphState
+from prompts.synthesis import build_synthesis_prompt
 from utils.logger import logger
 from utils.llm_service import llm_generate
 from utils.graph_utils import is_executed
 from utils.constants import SYNTHESIZER_NODE
-
-logger = logging.getLogger(__name__)
 
 
 # Helpers
@@ -22,25 +20,16 @@ def _is_first_workspace_turn(workspace_memory: dict | None) -> bool:
     return not any(v for v in workspace_memory.values() if v)
 
 
-def _render_workspace_block(workspace_memory: dict) -> str:
+def _as_text(value) -> str:
     """
-    Render only fields that carry actual values so the LLM never
-    sees 'Key Dates: None' or similar noise.
+    Reply fields should be strings, but when a user asks for JSON the model
+    sometimes returns it as a nested object; keep it as JSON text.
     """
-    field_map = [
-        ("Party Summary",   "party_summary"),
-        ("Fact Chronology", "fact_chronology"),
-        ("Legal Issues",    "legal_issues"),
-        ("Key Dates",       "key_dates"),
-        ("Lawyer Notes",    "lawyer_notes"),
-        ("AI Case Summary", "ai_summary"),
-    ]
-    lines = [
-        f"{label}: {workspace_memory[key]}"
-        for label, key in field_map
-        if workspace_memory.get(key)
-    ]
-    return "\n".join(lines) if lines else "(No existing workspace data — first turn)"
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value).strip()
 
 
 def _validate_workspace_updates(raw: dict | None) -> dict | None:
@@ -187,103 +176,22 @@ async def _llm_synthesize(
     analysis: str = None,
     web: str = None,
     chat: str = None,
+    user_role: str | None = None,
 ) -> tuple[str, str, dict | None]:
 
     first_turn = _is_first_workspace_turn(workspace_memory)
 
-    #Context blocks 
-    context_blocks = []
-
-    if previous_summary:
-        context_blocks.append(
-            f"<conversation_history>\n{previous_summary}\n</conversation_history>"
-        )
-
-    if workspace_memory is not None:
-        context_blocks.append(
-            f"<workspace_context>\n{_render_workspace_block(workspace_memory)}\n</workspace_context>"
-        )
-
-    if rag:
-        context_blocks.append(f"<retrieved_documents>\n{rag}\n</retrieved_documents>")
-    if analysis:
-        context_blocks.append(f"<document_analysis>\n{analysis}\n</document_analysis>")
-    if web:
-        context_blocks.append(f"<web_information>\n{web}\n</web_information>")
-    if chat:
-        context_blocks.append(f"<additional_explanation>\n{chat}\n</additional_explanation>")
-
-    joined_context = "\n\n".join(context_blocks)
-
-    # Schema + workspace instruction 
-    if workspace_memory is not None:
-        if first_turn:
-            json_schema = """{
-  "final_response": "<your detailed response — plain text only, no markdown>",
-  "updated_summary": "<max 10 sentence updated conversation summary, plain text>",
-  "workspace_updates": {
-    "legal_issues": "<string or null — only if legal issues are clearly identifiable from the query>",
-    "fact_chronology": "<string or null — only if a chronology of facts is present>",
-    "key_dates": ["<YYYY-MM-DD>"] or [],
-    "ai_summary": "<string — always populate with your understanding of the matter so far>",
-    "party_summary": "<string or null — only if parties are clearly identified>"
-  }
-}"""
-            workspace_instruction = (
-                "- This is the first turn and the workspace is empty.\n"
-                "- Populate workspace_updates ONLY with information you can confidently infer from the query and your response.\n"
-                "- If a field cannot be determined yet, set it to null.\n"
-                "- Do NOT fabricate dates, party names, or facts not present in the query or context.\n"
-                "- ai_summary must always be populated as it anchors all future turns."
-            )
-        else:
-            json_schema = """{
-  "final_response": "<your detailed response — plain text only, no markdown>",
-  "updated_summary": "<max 10 sentence updated conversation summary, plain text>",
-  "workspace_updates": {
-    "legal_issues": "<string or null — updated key legal issues, null if no new information>",
-    "fact_chronology": "<string or null — updated chronological facts, null if no new information>",
-    "key_dates": ["<YYYY-MM-DD>"] or [],
-    "ai_summary": "<string or null — updated case understanding, null if unchanged>",
-    "party_summary": "<string or null — updated party details, null if unchanged>"
-  }
-}"""
-            workspace_instruction = (
-                "- Only include new or improved information in workspace_updates.\n"
-                "- Do not remove existing workspace information unless directly contradicted by new facts.\n"
-                "- Set any field to null if this turn adds nothing new to it."
-            )
-    else:
-        json_schema = """{
-  "final_response": "<your detailed response — plain text only, no markdown>",
-  "updated_summary": "<max 10 sentence updated conversation summary, plain text>"
-}"""
-        workspace_instruction = ""
-
-    # Prompt 
-    prompt = f"""You are a professional Indian legal AI assistant named 'Nyay Mitra'.
-
-{joined_context}
-
-<user_query>
-{query}
-</user_query>
-
-<instructions>
-1. Analyze the <user_query> using the provided context blocks.
-2. Priority of information: <retrieved_documents> > <document_analysis> > <web_information> > <additional_explanation>.
-3. Apply Indian legal knowledge to fill gaps when context is incomplete, but NEVER contradict retrieved facts.
-4. Provide clear legal reasoning and practical guidance when applicable.
-5. Do not invent facts. Clearly distinguish document facts vs general legal explanation in your response.
-6. Generate an updated conversation summary (max 10 sentences) preserving: user's legal issue, key facts (parties, amounts, dates), statutes discussed, what was resolved, and context for future turns.
-{workspace_instruction}
-7. Return ONLY a valid JSON object. No markdown or text outside the JSON.
-</instructions>
-
-<expected_json_schema>
-{json_schema}
-</expected_json_schema>
-"""
+    prompt = build_synthesis_prompt(
+        query=query,
+        previous_summary=previous_summary,
+        workspace_memory=workspace_memory,
+        first_workspace_turn=first_turn,
+        user_role=user_role,
+        rag=rag,
+        analysis=analysis,
+        web=web,
+        chat=chat,
+    )
 
     # Call + parse 
     raw = await llm_generate(prompt)
@@ -292,8 +200,8 @@ async def _llm_synthesize(
 
     data = _parse_llm_json(raw)
 
-    final_response  = data.get("final_response", "").strip()
-    updated_summary = data.get("updated_summary", "").strip()
+    final_response  = _as_text(data.get("final_response"))
+    updated_summary = _as_text(data.get("updated_summary"))
     workspace_updates = _validate_workspace_updates(data.get("workspace_updates"))
 
     if not final_response:
@@ -393,11 +301,12 @@ async def synthesizer_node(state: GraphState) -> dict:
                 analysis=analysis,
                 web=web,
                 chat=chat,
+                user_role=state.get("user_role"),
             )
 
         except Exception:
             logger.warning(
-                f"[SynthesizerNode] LLM synthesis failed — using rule-based fallback",
+                "[SynthesizerNode] LLM synthesis failed — using rule-based fallback",
                 exc_info=True
             )
 

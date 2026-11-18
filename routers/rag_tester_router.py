@@ -1,6 +1,7 @@
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException
-from typing import Optional
+from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
 
+from services.document_ownership import DocumentOwner
+from utils.auth import ServiceCaller, require_internal_auth
 from utils.logger import logger
 from utils.storage import upload_to_hf_hub
 
@@ -15,6 +16,11 @@ rag_agent = RagAgent()
 analysis_agent = DocumentAnalysisAgent()
 
 
+def _test_tenant(caller: ServiceCaller) -> str:
+    # Test uploads live in their own tenant unless the token names one
+    return caller.tenant_id or "rag-tester"
+
+
 # ============================================================
 # 1️⃣ Upload → Ingest → RAG Query
 # ============================================================
@@ -22,7 +28,8 @@ analysis_agent = DocumentAnalysisAgent()
 @router.post("/upload-and-query")
 async def upload_and_query(
     file: UploadFile = File(...),
-    query: str = Form(...)
+    query: str = Form(...),
+    caller: ServiceCaller = Depends(require_internal_auth)
 ):
     """
     Full pipeline test:
@@ -32,8 +39,10 @@ async def upload_and_query(
     try:
         logger.info("TEST: Upload + RAG pipeline started")
 
+        tenant_id = _test_tenant(caller)
+
         # Upload to HF
-        url = await upload_to_hf_hub(file)
+        url = await upload_to_hf_hub(file, DocumentOwner(tenant_id=tenant_id))
         if not url:
             raise HTTPException(500, "Upload failed")
 
@@ -44,14 +53,16 @@ async def upload_and_query(
         # Ingest document
         document_id = await rag_service.ingest_document(
             url,
-            file.filename
+            file.filename,
+            DocumentOwner(tenant_id=tenant_id)
         )
 
         # Run RAG agent
-        result = await rag_agent.run(
-            query=query,
-            document_id=document_id
-        )
+        result = await rag_agent.run({
+            "query": query,
+            "document_id": document_id,
+            "tenant_id": tenant_id
+        })
 
         return {
             "document_id": document_id,
@@ -69,7 +80,8 @@ async def upload_and_query(
 
 @router.post("/upload-and-analyze")
 async def upload_and_analyze(
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    caller: ServiceCaller = Depends(require_internal_auth)
 ):
     """
     Full pipeline test:
@@ -79,7 +91,9 @@ async def upload_and_analyze(
     try:
         logger.info("TEST: Upload + Analysis pipeline started")
 
-        url = await upload_to_hf_hub(file)
+        tenant_id = _test_tenant(caller)
+
+        url = await upload_to_hf_hub(file, DocumentOwner(tenant_id=tenant_id))
         if not url:
             raise HTTPException(500, "Upload failed")
 
@@ -88,10 +102,14 @@ async def upload_and_analyze(
 
         document_id = await rag_service.ingest_document(
             url,
-            file.filename
+            file.filename,
+            DocumentOwner(tenant_id=tenant_id)
         )
 
-        analysis = await analysis_agent.run(document_id)
+        analysis = await analysis_agent.run({
+            "document_id": document_id,
+            "tenant_id": tenant_id
+        })
 
         return {
             "document_id": document_id,
@@ -110,17 +128,19 @@ async def upload_and_analyze(
 @router.post("/query-existing")
 async def query_existing(
     document_id: str = Form(...),
-    query: str = Form(...)
+    query: str = Form(...),
+    caller: ServiceCaller = Depends(require_internal_auth)
 ):
     """
     Query already ingested document
     """
 
     try:
-        result = await rag_agent.run(
-            query=query,
-            document_id=document_id
-        )
+        result = await rag_agent.run({
+            "query": query,
+            "document_id": document_id,
+            "tenant_id": _test_tenant(caller)
+        })
 
         return result
 
@@ -135,14 +155,18 @@ async def query_existing(
 
 @router.post("/analyze-existing")
 async def analyze_existing(
-    document_id: str = Form(...)
+    document_id: str = Form(...),
+    caller: ServiceCaller = Depends(require_internal_auth)
 ):
     """
     Analyze already ingested document
     """
 
     try:
-        analysis = await analysis_agent.run(document_id)
+        analysis = await analysis_agent.run({
+            "document_id": document_id,
+            "tenant_id": _test_tenant(caller)
+        })
         return {"analysis": analysis}
 
     except Exception as e:

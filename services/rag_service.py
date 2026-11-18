@@ -13,7 +13,6 @@ import httpx
 import chromadb
 from huggingface_hub import hf_hub_download
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from llama_index.core import VectorStoreIndex, SimpleDirectoryReader
@@ -21,8 +20,28 @@ from llama_index.vector_stores.chroma import ChromaVectorStore
 from llama_index.embeddings.gemini import GeminiEmbedding
 from llama_index.core.vector_stores import ExactMatchFilter, MetadataFilters, VectorStoreQuery
 
+from prompts.document_analysis import (
+    BATCH_SUMMARY_PROMPT,
+    DIRECT_ANALYSIS_PROMPT,
+    SECTION_ANALYSIS_PROMPT,
+    SECTIONS_SYNTHESIS_PROMPT,
+    SUMMARIES_ANALYSIS_PROMPT,
+)
+from prompts.document_qa import NOT_FOUND_MARKER, REDUCE_PROMPT, build_direct_qa_prompt, build_map_prompt
+from services.document_ownership import (
+    UPLOADS_PREFIX,
+    DocumentOwner,
+    document_id_from_storage,
+    owner_metadata,
+    tenant_where,
+)
 from utils.config import settings
 from utils.logger import logger
+from utils.storage import load_manifests, read_manifest_owner, write_manifest
+
+
+class DocumentOwnershipConflict(Exception):
+    """Raised when a document already belongs to a different tenant."""
 
 
 class RAGService:
@@ -161,11 +180,18 @@ class RAGService:
             query
         )
 
-    def get_document_chunk_count(self, document_id: str) -> int:
-        """Get total number of chunks for a document using direct ChromaDB API."""
+    def get_document_chunk_count(self, document_id: str, tenant_id: Optional[str]) -> int:
+        """
+        Number of chunks for a document that belongs to tenant_id.
+        Returns 0 for another tenant's document, so callers treat it as not found.
+        This is the access check for every read path.
+        """
+        if not tenant_id:
+            logger.warning(f"Chunk lookup for {document_id} without a tenant — denied")
+            return 0
         try:
             results = self.chroma_collection.get(
-                where={"document_id": document_id},
+                where=tenant_where(tenant_id, document_id=document_id),
                 include=["metadatas"],
             )
             count = len(results["ids"])
@@ -308,33 +334,45 @@ class RAGService:
         """
         Re-index documents from HF Hub dataset using manual ingestion.
 
-        Uses filename stem as document_id to ensure the same document always
-        gets the same ID across restarts — keeping BFF-stored IDs valid.
+        The storage file name stem is the document_id, so the same document
+        keeps the same ID across restarts. Each file's manifest restores its
+        owner; files without one (uploaded before manifests existed) are
+        indexed without an owner and stay unreadable until assign_owner()
+        backfills them.
 
         Parallelizes ingestion of multiple files via asyncio.gather for
         faster startup reindexing.
         """
         logger.info("Checking for documents to re-index from HF Hub dataset...")
+        self.reindexing_in_progress = True
         try:
             from huggingface_hub import HfApi
             api = HfApi(token=settings.HF_WRITE_TOKEN)
             repo_id = f"{settings.HF_USERNAME}/{settings.HF_STORAGE_REPO}"
 
             all_files = api.list_repo_files(repo_id=repo_id, repo_type="dataset")
-            files_in_repo = [f for f in all_files if f.startswith("uploads/")]
+            files_in_repo = [f for f in all_files if f.startswith(UPLOADS_PREFIX)]
             if not files_in_repo:
                 logger.info("No documents found in Hub dataset to re-index.")
+                self.reindexing_complete = True
                 return
 
             logger.info(f"Found {len(files_in_repo)} files in Hub dataset")
+
+            manifests = await load_manifests(all_files)
 
             # Identify files that need reindexing
             files_to_reindex = []
             for file_path_in_repo in files_in_repo:
                 filename = Path(file_path_in_repo).name
+                try:
+                    document_id = document_id_from_storage(file_path_in_repo)
+                except ValueError:
+                    logger.warning(f"Skipping '{file_path_in_repo}': not a valid upload name")
+                    continue
 
                 results = self.chroma_collection.get(
-                    where={"file_name": filename},
+                    where={"document_id": document_id},
                     include=["metadatas"],
                     limit=1
                 )
@@ -343,33 +381,40 @@ class RAGService:
                     logger.info(f"Skipping '{filename}', already indexed")
                     continue
 
-                files_to_reindex.append((file_path_in_repo, filename))
+                files_to_reindex.append((file_path_in_repo, filename, document_id))
 
             if not files_to_reindex:
                 logger.info("All documents already indexed. No reindexing needed.")
                 self.reindexing_complete = True
                 return
 
+            unowned = sum(1 for _, _, doc_id in files_to_reindex if doc_id not in manifests)
+            if unowned:
+                logger.warning(
+                    f"{unowned} file(s) have no ownership manifest and will be "
+                    f"unreadable until backfilled via POST /documents/owners"
+                )
+
             logger.info(f"Re-indexing {len(files_to_reindex)} files in parallel")
 
-            async def _reindex_one(file_path_in_repo: str, filename: str):
+            async def _reindex_one(file_path_in_repo: str, filename: str, document_id: str):
                 try:
                     logger.info(f"Re-indexing: '{filename}'")
                     local_file_path = await self._download_with_retry(
                         repo_id, file_path_in_repo
                     )
-                    # Use filename stem as document_id — this IS the original
-                    # upload UUID stored by the BFF, ensuring ID consistency
-                    # across server restarts
-                    document_id = Path(filename).stem
+                    owner, original_name = manifests.get(document_id, (None, None))
                     await self._manual_ingest_file(
-                        local_file_path, filename, document_id=document_id
+                        local_file_path,
+                        original_name or filename,
+                        document_id=document_id,
+                        owner=owner,
                     )
                 except Exception as e:
                     logger.error(f"Failed to reindex '{filename}': {e}", exc_info=True)
 
             await asyncio.gather(
-                *[_reindex_one(fp, fn) for fp, fn in files_to_reindex]
+                *[_reindex_one(fp, fn, doc_id) for fp, fn, doc_id in files_to_reindex]
             )
 
             self.reindexing_complete = True
@@ -379,11 +424,15 @@ class RAGService:
             logger.error(f"Failed to re-index from Hub dataset: {e}", exc_info=True)
             raise
 
+        finally:
+            self.reindexing_in_progress = False
+
     async def _manual_ingest_file(
         self,
         file_path: str,
         filename: str,
-        document_id: Optional[str] = None
+        document_id: Optional[str] = None,
+        owner: Optional[DocumentOwner] = None,
     ) -> str:
         """
         Manual ingestion of a trusted local file.
@@ -401,7 +450,8 @@ class RAGService:
                 documents=docs,
                 filename=filename,
                 content_hash=content_hash,
-                document_id=document_id
+                document_id=document_id,
+                owner=owner,
             )
         except Exception as e:
             logger.error(
@@ -423,12 +473,21 @@ class RAGService:
             )
         }
 
-    async def ingest_document(self, storage_url: str, filename: str) -> str:
-        """Process and index a new document from storage URL."""
+    async def ingest_document(self, storage_url: str, filename: str, owner: DocumentOwner) -> str:
+        """
+        Process and index a new document from storage URL for one owner.
+        The document_id is the storage file name, matching what reindexing uses.
+        """
         if not self.initialized:
             raise RuntimeError("RAG Ingestion Pipeline is not initialized.")
 
-        logger.info(f"Ingesting new document '{filename}' from storage URL")
+        document_id = document_id_from_storage(storage_url)
+
+        logger.info(f"Ingesting new document '{filename}' from storage URL (ID: {document_id})")
+
+        if self.get_document_chunk_count(document_id, owner.tenant_id) > 0:
+            logger.info(f"Document {document_id} already indexed for this tenant")
+            return document_id
 
         headers = {"Authorization": f"Bearer {settings.HF_WRITE_TOKEN}"}
         tmp_path = None
@@ -447,8 +506,10 @@ class RAGService:
 
             content_hash = hashlib.sha256(content).hexdigest()
 
+            # Duplicates are only reused within the same tenant; another user's
+            # copy of the same file must never be handed back.
             results = self.chroma_collection.get(
-                where={"content_hash": content_hash},
+                where=tenant_where(owner.tenant_id, content_hash=content_hash),
                 include=["metadatas"],
                 limit=1
             )
@@ -491,10 +552,12 @@ class RAGService:
             document_id = await self._ingest_loaded_documents(
                 documents=documents,
                 filename=filename,
-                content_hash=content_hash
+                content_hash=content_hash,
+                document_id=document_id,
+                owner=owner,
             )
 
-            chunk_count = self.get_document_chunk_count(document_id)
+            chunk_count = self.get_document_chunk_count(document_id, owner.tenant_id)
             total_chars = sum(len(doc.get_content()) for doc in documents)
 
             logger.info("DEBUG: Post-ingestion verification:")
@@ -516,12 +579,14 @@ class RAGService:
         documents,
         filename: str,
         content_hash: str,
-        document_id: Optional[str] = None
+        document_id: Optional[str] = None,
+        owner: Optional[DocumentOwner] = None,
     ) -> str:
         """
         Core ingestion pipeline.
         Assumes documents are already loaded via SimpleDirectoryReader.
         document_id is optional — generates new UUID if not provided.
+        Chunks without an owner are unreadable until assign_owner() sets one.
         """
         document_id = document_id or str(uuid.uuid4())
         logger.info(
@@ -545,7 +610,8 @@ class RAGService:
                 "content_hash": content_hash,
                 "ingested_at": int(time.time()),
                 "document_size": len(text),
-                "source_page": doc_idx + 1
+                "source_page": doc_idx + 1,
+                **(owner_metadata(owner) if owner else {}),
             }
 
             chunks = splitter.split_text(text)
@@ -581,13 +647,86 @@ class RAGService:
             embeddings=embeddings
         )
 
-        final_count = self.get_document_chunk_count(document_id)
         logger.info(
             f"Ingestion completed for '{filename}': "
-            f"{final_count} chunks (ID: {document_id})"
+            f"{len(ids)} chunks (ID: {document_id}, "
+            f"owner: {owner.tenant_id if owner else 'none'})"
         )
 
         return document_id
+
+    async def assign_owner(
+        self,
+        *,
+        storage_url: str,
+        owner: DocumentOwner,
+        legacy_document_id: Optional[str] = None,
+        file_name: Optional[str] = None,
+    ) -> dict:
+        """
+        Backfill the owner of a document uploaded before manifests existed.
+
+        Writes its manifest so future rebuilds restore the owner, then tags any
+        chunks already indexed under the storage ID (indexed by a rebuild) or
+        under legacy_document_id (the random ID the original upload got),
+        moving them to the storage ID. Returns the canonical document_id,
+        which callers should store from now on.
+
+        Legacy-ID chunks that already have an owner belong to a live document
+        that this upload was deduplicated onto, so they are left in place and
+        their ID is returned instead.
+        """
+        document_id = document_id_from_storage(storage_url)
+        candidate_ids = [document_id]
+        if legacy_document_id and legacy_document_id != document_id:
+            candidate_ids.append(legacy_document_id)
+
+        results = self.chroma_collection.get(
+            where={"document_id": {"$in": candidate_ids}},
+            include=["metadatas"],
+        )
+
+        for meta in results["metadatas"]:
+            current_owner = meta.get("tenant_id")
+            if current_owner and current_owner != owner.tenant_id:
+                raise DocumentOwnershipConflict(
+                    f"Document {document_id} already belongs to another tenant"
+                )
+
+        # The manifest decides ownership on the next rebuild, even if no chunks are indexed now
+        recorded_owner = await read_manifest_owner(document_id)
+        if recorded_owner and recorded_owner.tenant_id != owner.tenant_id:
+            raise DocumentOwnershipConflict(
+                f"Document {document_id} already belongs to another tenant"
+            )
+
+        chunks = list(zip(results["ids"], results["metadatas"]))
+        to_retag = [
+            (chunk_id, meta) for chunk_id, meta in chunks
+            if meta.get("document_id") == document_id or not meta.get("tenant_id")
+        ]
+        live_duplicate = (
+            not any(meta.get("document_id") == document_id for _, meta in chunks)
+            and any(meta.get("document_id") == legacy_document_id and meta.get("tenant_id") for _, meta in chunks)
+        )
+
+        await write_manifest(document_id, owner, file_name)
+
+        if to_retag:
+            self.chroma_collection.update(
+                ids=[chunk_id for chunk_id, _ in to_retag],
+                metadatas=[{**meta, **owner_metadata(owner), "document_id": document_id} for _, meta in to_retag],
+            )
+
+        logger.info(
+            f"Assigned owner {owner.tenant_id} to document {document_id} "
+            f"({len(to_retag)} chunks retagged)"
+        )
+
+        if live_duplicate:
+            return {"document_id": legacy_document_id, "chunks_updated": 0}
+
+        return {"document_id": document_id, "chunks_updated": len(to_retag)}
 
     # ── RAG Query ─────────────────────────────────────────────────────────────
 
@@ -596,6 +735,7 @@ class RAGService:
         *,
         prompt: str,
         document_id: str,
+        tenant_id: str,
         retrieval_mode: str,
         similarity_top_k: int,
         llm_prompt: str,
@@ -603,6 +743,7 @@ class RAGService:
         """
         Core RAG execution function.
         Assumes all decision-making has already been done by the caller (RagAgent).
+        Another tenant's document is reported as having no content.
 
         retrieval_mode:
             - "full"
@@ -625,7 +766,9 @@ class RAGService:
         try:
             start_time = time.time()
 
-            chunk_count = self.get_document_chunk_count(document_id)
+            # Access check: retrieval below filters by document_id alone, which
+            # is safe only because every chunk of a document has one owner.
+            chunk_count = self.get_document_chunk_count(document_id, tenant_id)
 
             logger.info(
                 f"RAGService.answer_query | doc={document_id} | "
@@ -719,11 +862,7 @@ class RAGService:
                 # ── Direct path — single LLM call ─────────────────────────────
                 context_text = "\n\n".join(contexts)
 
-                prompt_template = ChatPromptTemplate.from_messages([
-                    ("system", llm_prompt + "\n\nContext:\n{context}"),
-                    ("human", "Question: {question}")
-                ])
-                qa_chain = prompt_template | self.flash_llm | StrOutputParser()
+                qa_chain = build_direct_qa_prompt(llm_prompt) | self.flash_llm | StrOutputParser()
 
                 answer = await self._llm_invoke(
                     qa_chain,
@@ -739,11 +878,7 @@ class RAGService:
             else:
                 # ── Map-Reduce path — parallel batch LLM calls ────────────────
 
-                map_prompt = ChatPromptTemplate.from_messages([
-                    ("system", llm_prompt + "\n\nContext:\n{context}"),
-                    ("human", "Question: {question}\n\nAnswer based only on the context above. If not found, say 'Not found in this section'.")
-                ])
-                map_chain = map_prompt | self.flash_llm | StrOutputParser()
+                map_chain = build_map_prompt(llm_prompt) | self.flash_llm | StrOutputParser()
 
                 batches = []
                 for i in range(0, len(contexts), self.RAG_BATCH_SIZE):
@@ -762,7 +897,7 @@ class RAGService:
                         )
                     except Exception as e:
                         logger.warning(f"RAG map batch failed: {e}")
-                        return "Not found in this section"
+                        return NOT_FOUND_MARKER
 
                 logger.info(
                     f"RAG query (map-reduce) | {len(batches)} batches "
@@ -775,7 +910,7 @@ class RAGService:
 
                 useful_answers = [
                     a for a in batch_answers
-                    if a and "not found in this section" not in a.lower()
+                    if a and NOT_FOUND_MARKER.lower() not in a.lower()
                 ]
 
                 if not useful_answers:
@@ -784,21 +919,7 @@ class RAGService:
                 if len(useful_answers) == 1:
                     answer = useful_answers[0]
                 else:
-                    reduce_prompt = ChatPromptTemplate.from_messages([
-                        (
-                            "system",
-                            "You are a professional legal assistant. "
-                            "Multiple sections of a document were searched to answer the query. "
-                            "Synthesize the following partial answers into ONE clear, "
-                            "concise final answer. Remove duplicates. "
-                            "If answers conflict, prefer the more specific one."
-                        ),
-                        (
-                            "human",
-                            "Query: {question}\n\nPartial answers:\n{answers}\n\nFinal answer:"
-                        )
-                    ])
-                    reduce_chain = reduce_prompt | self.flash_llm | StrOutputParser()
+                    reduce_chain = REDUCE_PROMPT | self.flash_llm | StrOutputParser()
 
                     combined = "\n\n---\n\n".join([
                         f"Section {i + 1}: {a}"
@@ -841,6 +962,7 @@ class RAGService:
         self,
         *,
         document_id: str,
+        tenant_id: str,
         analysis_mode: str,
         similarity_top_k: int,
         selected_nodes: Optional[list] = None
@@ -857,20 +979,12 @@ class RAGService:
         if not self.initialized:
             return "Error: Analysis service not initialized."
 
-        # ── Cache check ───────────────────────────────────────────────────────
-        # Cache key includes similarity_top_k to prevent wrong cache hits
-        cache_key = f"{document_id}:{analysis_mode}:{similarity_top_k}"
-        if cache_key in self._analysis_cache:
-            logger.info(
-                f"[AnalysisCache] Cache hit for document_id={document_id} "
-                f"mode={analysis_mode}"
-            )
-            return self._analysis_cache[cache_key]
-
         try:
             start_time = time.time()
 
-            chunk_count = self.get_document_chunk_count(document_id)
+            # Access check comes before the cache, so a cached analysis is
+            # never returned to another tenant.
+            chunk_count = self.get_document_chunk_count(document_id, tenant_id)
             logger.info(
                 f"RAGService.get_suggestions | doc={document_id} | "
                 f"chunks={chunk_count} | mode={analysis_mode}"
@@ -881,6 +995,16 @@ class RAGService:
                     "Error: Could not retrieve document content for analysis. "
                     "The document may still be processing."
                 )
+
+            # ── Cache check ───────────────────────────────────────────────────
+            # Cache key includes similarity_top_k to prevent wrong cache hits
+            cache_key = f"{tenant_id}:{document_id}:{analysis_mode}:{similarity_top_k}"
+            if cache_key in self._analysis_cache:
+                logger.info(
+                    f"[AnalysisCache] Cache hit for document_id={document_id} "
+                    f"mode={analysis_mode}"
+                )
+                return self._analysis_cache[cache_key]
 
             if selected_nodes is None:
                 query_result = await self._vector_store_query(
@@ -945,18 +1069,7 @@ class RAGService:
 
     async def _direct_analysis(self, content: str) -> str:
         """Direct analysis for small documents."""
-        direct_prompt = ChatPromptTemplate.from_template(
-            "You are 'Nyay Mitra', an expert legal AI assistant from India. "
-            "Analyze this legal document and provide structured insights.\n\n"
-            "**INSTRUCTIONS:**\n"
-            "1. DO NOT provide legal advice or predict outcomes.\n"
-            "2. Structure your response with: '### Document Summary', "
-            "'### Key Information', and '### General Observations'.\n"
-            "3. Start with: '**Disclaimer:** This analysis is for informational "
-            "purposes only. Consult a qualified legal professional.'\n\n"
-            "Document Content:\n{content}"
-        )
-        direct_chain = direct_prompt | self.flash_llm | StrOutputParser()
+        direct_chain = DIRECT_ANALYSIS_PROMPT | self.flash_llm | StrOutputParser()
         return await self._llm_invoke(direct_chain, {"content": content})
 
     async def _summarization_analysis(self, selected_nodes: List) -> str:
@@ -964,12 +1077,7 @@ class RAGService:
         Summarization-based analysis for medium documents.
         All batch LLM calls run concurrently via asyncio.gather.
         """
-        summarize_prompt = ChatPromptTemplate.from_template(
-            "Summarize the key legal points, facts, parties, dates, and important "
-            "information from this document section. Be concise but comprehensive:"
-            "\n\n{content}"
-        )
-        summarize_chain = summarize_prompt | self.flash_llm | StrOutputParser()
+        summarize_chain = BATCH_SUMMARY_PROMPT | self.flash_llm | StrOutputParser()
 
         batch_size = 3
         batches = []
@@ -1008,19 +1116,7 @@ class RAGService:
             combined_summaries, self.MAX_ANALYSIS_TOKENS
         )
 
-        analysis_prompt = ChatPromptTemplate.from_template(
-            "You are 'Nyay Mitra', an expert legal AI assistant from India. "
-            "Analyze these document summaries and provide comprehensive insights.\n\n"
-            "**INSTRUCTIONS:**\n"
-            "1. DO NOT provide legal advice or predict specific outcomes.\n"
-            "2. Structure with: '### Document Summary', '### Key Information', "
-            "and '### General Observations & Suggestions'.\n"
-            "3. Start with: '**Disclaimer:** This analysis is for informational "
-            "purposes only. Consult a qualified legal professional.'\n\n"
-            "Document Summaries:\n{summaries}"
-        )
-
-        analysis_chain = analysis_prompt | self.flash_llm | StrOutputParser()
+        analysis_chain = SUMMARIES_ANALYSIS_PROMPT | self.flash_llm | StrOutputParser()
         return await self._llm_invoke(
             analysis_chain, {"summaries": combined_summaries}
         )
@@ -1032,12 +1128,7 @@ class RAGService:
         """
         sections = self._extract_document_sections(selected_nodes)
 
-        section_prompt = ChatPromptTemplate.from_template(
-            "Analyze this {section_type} section of a legal document. "
-            "Extract key information, parties, legal issues, and important details. "
-            "Be concise but thorough:\n\n{content}"
-        )
-        section_chain = section_prompt | self.flash_llm | StrOutputParser()
+        section_chain = SECTION_ANALYSIS_PROMPT | self.flash_llm | StrOutputParser()
 
         non_empty_sections = {
             name: nodes
@@ -1087,20 +1178,7 @@ class RAGService:
             combined_analysis, self.MAX_ANALYSIS_TOKENS
         )
 
-        final_prompt = ChatPromptTemplate.from_template(
-            "You are 'Nyay Mitra', an expert legal AI assistant from India. "
-            "Synthesize these section analyses into a comprehensive document analysis.\n\n"
-            "**INSTRUCTIONS:**\n"
-            "1. DO NOT provide legal advice or predict specific outcomes.\n"
-            "2. Structure with: '### Document Summary', '### Key Information', "
-            "and '### General Observations & Suggestions'.\n"
-            "3. Start with: '**Disclaimer:** This analysis is for informational "
-            "purposes only. Consult a qualified legal professional.'\n"
-            "4. Ensure coherent flow between sections.\n\n"
-            "Section Analyses:\n{section_analyses}"
-        )
-
-        final_chain = final_prompt | self.flash_llm | StrOutputParser()
+        final_chain = SECTIONS_SYNTHESIS_PROMPT | self.flash_llm | StrOutputParser()
         return await self._llm_invoke(
             final_chain, {"section_analyses": combined_analysis}
         )

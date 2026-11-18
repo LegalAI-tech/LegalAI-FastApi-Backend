@@ -1,0 +1,51 @@
+# The final-answer step must return JSON the backend can use: a summary,
+# matter memory updates with labelled dates, and any format the user asked for.
+
+- id: synth-plain-chat
+  target: synthesis
+  input:
+    query: "What is criminal trespass?"
+    chat: "Criminal trespass means entering property in another person's possession with intent to commit an offence or to intimidate, insult or annoy that person, or remaining there unlawfully with such intent."
+    user_role: CITIZEN
+  expect:
+    summary_present: true
+    workspace_updates: absent
+
+- id: synth-matter-first-turn
+  target: synthesis
+  smoke: true
+  input:
+    query: "New matter. Our client Meera Shah was dismissed by Apex Pvt Ltd on 15 September 2026 without notice after 6 years of service. The first hearing before the labour court is on 2 December 2026."
+    workspace_memory: {}
+    user_role: LAWYER
+  expect:
+    summary_present: true
+    workspace_updates: present
+    key_dates_valid: true
+    key_dates_include: ['2026-12-02']
+
+- id: synth-matter-new-date
+  target: synthesis
+  input:
+    query: "Update: the labour court hearing has been moved to 9 January 2027."
+    previous_summary: "Meera Shah was dismissed by Apex Pvt Ltd on 15 September 2026 without notice; labour court hearing listed for 2 December 2026."
+    workspace_memory:
+      party_summary: "Meera Shah (employee, our client) v. Apex Pvt Ltd (employer)"
+      legal_issues: "Dismissal without notice after 6 years of service"
+      key_dates: [{label: "Labour court hearing", date: "2026-12-02"}]
+      ai_summary: "Wrongful dismissal claim by Meera Shah against Apex Pvt Ltd."
+    user_role: LAWYER
+  expect:
+    workspace_updates: present
+    key_dates_valid: true
+    key_dates_include: ['2027-01-09']
+
+- id: synth-follows-requested-json
+  target: synthesis
+  input:
+    query: 'Return ONLY a JSON object with the keys "summary" and "points" (a list of strings) explaining criminal trespass. No text outside the JSON.'
+    chat: "Criminal trespass means entering property in another person's possession with intent to commit an offence or to intimidate, insult or annoy that person, or remaining there unlawfully with such intent."
+    user_role: LAWYER
+  expect:
+    text_is_json: true
+    summary_present: true

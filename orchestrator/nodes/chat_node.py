@@ -44,7 +44,8 @@ async def chat_node(state: GraphState) -> dict:
         result = await chat_agent.run({
             "query": query,
             "history": state.get("history"),
-            "previous_summary": state.get("previous_summary")
+            "previous_summary": state.get("previous_summary"),
+            "user_role": state.get("user_role")
         })
 
         if not result:

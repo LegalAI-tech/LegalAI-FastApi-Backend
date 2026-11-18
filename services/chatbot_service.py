@@ -2,9 +2,10 @@ import os
 import asyncio
 from typing import Optional, List
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 
+from prompts.chat import MAIN_CHAT_PROMPT, ROLLING_SUMMARY_PROMPT
+from prompts.shared import audience_guidance, today
 from utils.config import settings
 from utils.logger import logger
 
@@ -21,61 +22,10 @@ summary_llm = ChatGoogleGenerativeAI(
 )
 
 
-# Rolling summary prompt — updates existing summary with only the new message
-# instead of regenerating from full history each turn.
-# Keeps input tokens bounded regardless of conversation length.
-summary_prompt = ChatPromptTemplate.from_messages([
-    ("system",
-     """You maintain a rolling memory summary of a legal conversation.
-You will receive the existing summary and the latest user message.
-Update the summary to include the new information.
-
-Rules:
-- Keep the total summary under 10 sentences
-- Preserve all important legal context from the existing summary
-- Capture the user's intent, statutes discussed, and what was resolved
-- Drop older less-relevant details if needed to stay within 10 sentences
-- Return ONLY the updated summary text, no preamble"""),
-    ("human",
-     """Existing Summary:
-{previous_summary}
-
-Latest User Message:
-{new_message}
-
-Updated Summary:""")
-])
-
-summary_chain = summary_prompt | summary_llm | StrOutputParser()
+summary_chain = ROLLING_SUMMARY_PROMPT | summary_llm | StrOutputParser()
 
 
-main_chat_prompt = ChatPromptTemplate.from_messages([
-    ("system",
-     """You are 'Nyay Mitra', an AI Legal Assistant specializing ONLY in Indian law.
-
-STRICT RULES:
-- Answer ONLY questions related to the Indian legal system
-- Use accurate statutes: IPC, CrPC, CPC, Constitution of India, specific Acts, etc.
-- Provide section citations where applicable
-- Never hallucinate legal provisions or case names
-- If a question is outside Indian law, politely decline and redirect
-- Maintain full continuity using the conversation summary and recent messages below
-
---- CONVERSATION MEMORY ---
-
-Summary of prior conversation:
-{summary}
-
-Recent messages:
-{recent_block}
-
---- END MEMORY ---
-
-Now respond to the user's latest message."""),
-    ("human", "{user_input}")
-])
-
-chat_chain = main_chat_prompt | chat_llm | StrOutputParser()
+chat_chain = MAIN_CHAT_PROMPT | chat_llm | StrOutputParser()
 
 
 def normalize_history(history: List[dict]) -> List[dict]:
@@ -91,13 +41,14 @@ def normalize_history(history: List[dict]) -> List[dict]:
 
 async def _update_rolling_summary(
     new_message: str,
-    previous_summary: str
+    previous_summary: str,
+    config: Optional[dict] = None
 ) -> str:
     try:
         updated = await summary_chain.ainvoke({
             "previous_summary": previous_summary or "No prior conversation.",
             "new_message": new_message
-        })
+        }, config=config)
         return updated.strip()
     except Exception as e:
         logger.error(f"Summary update failed: {e}")
@@ -107,7 +58,9 @@ async def _update_rolling_summary(
 async def get_chatbot_response(
     prompt: str,
     history: Optional[List[dict]] = None,
-    previous_summary: Optional[str] = None
+    previous_summary: Optional[str] = None,
+    config: Optional[dict] = None,
+    user_role: Optional[str] = None
 ):
     """
     Returns:
@@ -117,6 +70,9 @@ async def get_chatbot_response(
     - previous_summary: rolling long-term memory, bounded at 8 sentences
     - history[-6:]: short-term exact message window for immediate context
     - chat response and summary update run concurrently via asyncio.gather
+    - config: tracing config for standalone calls; inside the agent graph,
+      the graph's config is inherited when this is None
+    - user_role: lawyers get a colleague's tone; everyone else plain language
     """
 
     try:
@@ -132,16 +88,19 @@ async def get_chatbot_response(
 
         chat_task = asyncio.create_task(
             chat_chain.ainvoke({
-                "summary": summary_for_chat,
-                "recent_block": recent_block,
+                "audience": audience_guidance(user_role),
+                "today": today(),
+                "summary": summary_for_chat or "None yet.",
+                "recent_block": recent_block or "None yet.",
                 "user_input": prompt
-            })
+            }, config=config)
         )
 
         summary_task = asyncio.create_task(
             _update_rolling_summary(
                 new_message=prompt,
-                previous_summary=summary_for_chat
+                previous_summary=summary_for_chat,
+                config=config
             )
         )
 

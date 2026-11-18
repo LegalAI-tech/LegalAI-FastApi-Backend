@@ -1,0 +1,12 @@
+#!/bin/sh
+# Pushing to the Hugging Face Space deploys it, so run CI's checks first.
+# Enable once per clone:  git config core.hooksPath .githooks
+# Needs requirements-dev.txt installed. Set PYTHON to use a specific interpreter.
+set -e
+
+PY="${PYTHON:-python}"
+
+echo "pre-push: ruff, pytest and eval case validation"
+"$PY" -m ruff check .
+"$PY" -m pytest -q
+"$PY" -m evals.run --check

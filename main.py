@@ -2,7 +2,7 @@ import asyncio
 import datetime
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from routers.agent_router import router as agent_router
@@ -11,12 +11,17 @@ from routers.translate_router import router as translate_router
 from routers.language_detection_router import router as language_detection_router
 from routers.docgen_router import router as docgen_router
 from routers.rag_tester_router import router as rag_test_router
+from routers.documents_router import router as documents_router
 
 from services.translate_service import startup_install_languages, _INSTALLED_LANGUAGES
 from services.rag_service import rag_service
 from services.language_detection_service import language_detection_service
 
+from utils.auth import check_secret_configuration, require_internal_auth
+from utils.config import settings
 from utils.logger import logger
+from utils.request_context import request_id_middleware
+from utils.tracing import check_tracing_configuration, shutdown_tracing
 
 
 async def _background_reindex():
@@ -32,6 +37,9 @@ async def _background_reindex():
 async def lifespan(app: FastAPI):
 
     logger.info("Application startup initiated")
+
+    check_secret_configuration()
+    check_tracing_configuration()
 
     try:
 
@@ -55,6 +63,8 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    shutdown_tracing()
+
     logger.info("Application shutdown complete")
 
 
@@ -72,8 +82,9 @@ Core capabilities:
 """,
     version="3.0.0",
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if settings.ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if settings.ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if settings.ENABLE_API_DOCS else None,
     contact={
         "name": "Nyay Mitra Legal AI",
         "email": "tejasviaryan225@gmail.com"
@@ -84,22 +95,37 @@ Core capabilities:
     }
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Only the Node backend should call this service, so browsers get no CORS
+# access unless origins are configured explicitly.
+cors_origins = [o.strip() for o in settings.CORS_ALLOW_ORIGINS.split(",") if o.strip()]
+
+if cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-Id"],
+    )
+
+# Request ID for logs, tracing and the X-Request-Id response header
+app.middleware("http")(request_id_middleware)
 
 API_PREFIX = "/api/v3"
 
-app.include_router(agent_router,             prefix=API_PREFIX, tags=["Agent Orchestrator"])
-app.include_router(language_detection_router, prefix=API_PREFIX, tags=["Language Detection"])
-app.include_router(chatbot_router,           prefix=API_PREFIX, tags=["Legacy Chatbot"])
-app.include_router(translate_router,         prefix=API_PREFIX, tags=["Translation"])
-app.include_router(docgen_router,            prefix=API_PREFIX, tags=["Document Generation"])
-app.include_router(rag_test_router,          prefix=API_PREFIX, tags=["RAG Testing"])
+# Every API route requires the Node backend's signed service token.
+# "/" and "/health" stay public for platform health checks.
+protected = [Depends(require_internal_auth)]
+
+app.include_router(agent_router,             prefix=API_PREFIX, tags=["Agent Orchestrator"],  dependencies=protected)
+app.include_router(language_detection_router, prefix=API_PREFIX, tags=["Language Detection"], dependencies=protected)
+app.include_router(chatbot_router,           prefix=API_PREFIX, tags=["Legacy Chatbot"],      dependencies=protected)
+app.include_router(translate_router,         prefix=API_PREFIX, tags=["Translation"],         dependencies=protected)
+app.include_router(docgen_router,            prefix=API_PREFIX, tags=["Document Generation"], dependencies=protected)
+app.include_router(documents_router,         prefix=API_PREFIX, tags=["Document Ownership"],  dependencies=protected)
+
+if settings.ENABLE_RAG_TESTER:
+    app.include_router(rag_test_router,      prefix=API_PREFIX, tags=["RAG Testing"],         dependencies=protected)
 
 
 @app.get("/", tags=["System"])

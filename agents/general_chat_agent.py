@@ -1,4 +1,4 @@
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 
 from services.chatbot_service import get_chatbot_response
 from utils.logger import logger
@@ -31,6 +31,8 @@ class GeneralChatAgent:
                 prompt=query,
                 history=history,
                 previous_summary=previous_summary,
+                config=context.get("config"),
+                user_role=context.get("user_role"),
             )
 
             return {

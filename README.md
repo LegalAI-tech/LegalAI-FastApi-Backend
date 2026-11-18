@@ -172,9 +172,8 @@ END
 
 # API Documentation
 
-Interactive documentation is available at:
-
-/docs
+Interactive documentation is available at `/docs` when
+`ENABLE_API_DOCS=true` (off by default).
 
 Example:
 
@@ -336,6 +335,105 @@ Architecture:
 Frontend → Node Backend → AI Backend
 
 The frontend should not call the AI backend directly.
+
+## Service Authentication
+
+Every `/api/v3` route requires a short-lived JWT signed by the Node
+backend (`Authorization: Bearer <token>`, HS256, issuer `legalai-node`,
+audience `legalai-python`). `/` and `/health` stay public.
+
+  Variable                   Default   Purpose
+  -------------------------- --------- ----------------------------------------------
+  PYTHON_BACKEND_SECRETKEY   (empty)   Shared signing secret. Same value as the Node
+                                       backend. Requests are rejected while unset.
+  CORS_ALLOW_ORIGINS         (empty)   Comma-separated browser origins. Empty means
+                                       no CORS.
+  ENABLE_API_DOCS            false     Serve /docs, /redoc and /openapi.json.
+  ENABLE_RAG_TESTER          false     Mount the /rag-test debugging routes.
+
+Generate a secret with
+`python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+
+## Request IDs and Tracing
+
+Every request carries an ID in `X-Request-Id`. The Node backend creates
+it (or keeps the browser's) and forwards it, this service logs it on
+every line as `[<id>]` and returns it in the response, so one ID finds a
+request in both services' logs.
+
+Agent runs can also be traced in [Langfuse](https://langfuse.com),
+labelled with the request ID, the tenant and the session. Tracing turns
+on only when all three settings are present:
+
+  Variable              Purpose
+  --------------------- ------------------------------------------------
+  LANGFUSE_PUBLIC_KEY   Project public key
+  LANGFUSE_SECRET_KEY   Project secret key
+  LANGFUSE_BASE_URL     Your Langfuse instance, e.g. https://langfuse.internal
+
+Traces contain full prompts, including client documents, so point
+`LANGFUSE_BASE_URL` at a self-hosted instance. If only the keys are set,
+tracing stays off rather than defaulting to Langfuse Cloud.
+
+The `langfuse` package is not in `requirements.txt` yet: every release
+that works with LangChain 1.x needs `protobuf>=5`, which conflicts with
+the `protobuf<5` pin from `llama-index-embeddings-gemini`. Until that
+embedding package is replaced, the settings above only log a warning.
+
+## Document Ownership
+
+Every indexed chunk carries the owner's `tenant_id` (`lawyer:<id>` or
+`citizen:<id>`) taken from the service token, and every read is scoped
+to the caller's tenant. Another tenant's document behaves as if it does
+not exist.
+
+Each upload is stored as `uploads/<document_id>.<ext>` together with
+`manifests/<document_id>.json`, written in the same commit. On startup
+the index is rebuilt from the repo, and the manifest restores the same
+`document_id` and owner.
+
+Files uploaded before manifests existed are indexed without an owner and
+cannot be read until the Node backend runs its one-off backfill
+(`src/scripts/backfill-document-owners.ts`), which calls
+`POST /api/v3/documents/owners`.
+
+## Tests and CI
+
+Use Python 3.11, as the Dockerfile does:
+
+    pip install -r requirements-dev.txt
+    ruff check .                     # syntax errors and pyflakes rules
+    pytest                           # unit tests, no network or API keys
+    python -m evals.run --check      # validate the eval cases
+
+`tests/test_api_security.py` loads the real app and fails if any API
+route can be called without the service token, or if the tenant can come
+from anywhere but that token. `tests/test_tenant_isolation.py` covers
+reads of another tenant's documents. The live-model evals are described
+in `evals/README.md`.
+
+Pushing to the Space deploys it, so enable the pre-push hook, which runs
+the checks above:
+
+    git config core.hooksPath .githooks
+
+**GitHub Actions.** `.github/workflows/ci.yml` runs on a GitHub copy of
+this repo (the Space ignores it). On every push and pull request it runs
+lint, tests and case validation against the pinned requirements. On
+pushes to `main` it also runs the eval smoke set (one case per target)
+and, once configured, deploys to the Space. To set it up:
+
+1. Create a private GitHub repo and push this repo's full history to it.
+2. Add the repository secret `GEMINI_API_KEY` to run evals. Without it
+   the eval job is skipped.
+3. To deploy from GitHub, add the secret `HF_TOKEN` (a token with write
+   access to the Space) and the variable `HF_SPACE_REPO`
+   (`aryan195a/Legal-ai-backend-1`). From then on, push to GitHub only.
+   The Space accepts fast-forward pushes only, so a direct push to the
+   Space makes the next deploy fail until the histories match again.
+
+A full eval run (about 75 model calls) is started by hand from the
+Actions tab: run the CI workflow with `evals: full`.
 
 ------------------------------------------------------------------------
 

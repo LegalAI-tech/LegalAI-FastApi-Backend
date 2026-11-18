@@ -4,9 +4,9 @@ import typing as t
 from datetime import datetime
 
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 
+from prompts.docgen import FACTS_SUMMARY_PROMPT
 from utils.logger import logger
 from utils.config import settings
 
@@ -39,22 +39,52 @@ try:
         max_tokens=2048
     )
     
-    summarization_prompt = ChatPromptTemplate.from_messages([
-        ("system", 
-         "You are an expert legal assistant. Write a concise, professional legal summary "
-         "based on the facts provided. Keep it formal, objective, and well-structured. "
-         "Focus on key legal points, parties involved, and main issues. "
-         "Format the summary in 2-3 clear paragraphs."),
-        ("human", "Please summarize these facts for a legal document:\n\n{facts}")
-    ])
-    
     output_parser = StrOutputParser()
-    summarization_chain = summarization_prompt | llm | output_parser
+    summarization_chain = FACTS_SUMMARY_PROMPT | llm | output_parser
     
     logger.info("✅ AI summarization chain initialized")
 except Exception as e:
     logger.error(f"⚠️ AI summarization unavailable: {e}")
     summarization_chain = None
+
+# ============================================================================
+# TEMPLATES DRAFTED AGAINST THE PRE-1 JULY 2024 CRIMINAL CODES
+# ============================================================================
+# Shown to users as a generation warning until a lawyer revises each template
+# for the BNS/BNSS. Kept ASCII-only: the Node backend strips other characters
+# from the warning header.
+
+LEGACY_CRIMINAL_CODE_TEMPLATES = {
+    # template: (old code it cites, replacement, what decides which applies)
+    'bail_application.j2':     ('CrPC', 'BNSS', 'proceedings started'),
+    'cheque_bounce_notice.j2': ('CrPC', 'BNSS', 'proceedings started'),
+    'settlement_deed.j2':      ('CrPC', 'BNSS', 'proceedings started'),
+    'defamation_notice.j2':    ('IPC',  'BNS',  'offences committed'),
+}
+
+TEMPLATE_KNOWN_ISSUES = {
+    'defamation_notice.j2': (
+        "It also cites Section 356 IPC for defamation, which is incorrect: "
+        "defamation is Sections 499-500 IPC, or Section 356 BNS."
+    ),
+}
+
+
+def legacy_code_warning(template_name: str) -> t.Optional[str]:
+    """Warning for templates that still cite IPC/CrPC sections, or None."""
+    legacy = LEGACY_CRIMINAL_CODE_TEMPLATES.get(template_name)
+    if not legacy:
+        return None
+
+    old_code, new_code, deciding_event = legacy
+    warning = (
+        f"This template cites {old_code} sections. For {deciding_event} on or after "
+        f"1 July 2024, the {new_code} equivalents apply. Check every section before filing."
+    )
+
+    known_issue = TEMPLATE_KNOWN_ISSUES.get(template_name)
+    return f"{warning} {known_issue}" if known_issue else warning
+
 
 # ============================================================================
 # CRITICAL FIELDS CONFIGURATION (2-TIER VALIDATION)
@@ -468,6 +498,14 @@ async def generate_document(
             f"{completion_pct}% complete)"
         )
         
+        warnings = [
+            (
+                f"⚠️ Document is incomplete: {len(missing_fields)} field(s) need to be filled. "
+                f"Review placeholders marked with [FIELD NAME] before final submission."
+            ) if status == "incomplete" else None,
+            legacy_code_warning(template_name),
+        ]
+
         # Return comprehensive result
         return {
             "document_content": rendered_document,
@@ -477,10 +515,7 @@ async def generate_document(
             "completion_percentage": completion_pct,
             "total_fields": total_fields,
             "fields_provided": fields_provided,
-            "warning": (
-                f"⚠️ Document is incomplete: {len(missing_fields)} field(s) need to be filled. "
-                f"Review placeholders marked with [FIELD NAME] before final submission."
-            ) if status == "incomplete" else None
+            "warning": " ".join(w for w in warnings if w) or None
         }
         
     except TemplateNotFound:

@@ -1,0 +1,5 @@
+{{instructions}}
+
+<document>
+{{context}}
+</document>

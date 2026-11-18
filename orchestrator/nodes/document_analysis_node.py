@@ -49,7 +49,8 @@ async def document_analysis_node(state: GraphState) -> dict:
         logger.info("[DocumentAnalysisNode] Running document analysis")
 
         result = await analysis_agent.run({
-            "document_id": document_id
+            "document_id": document_id,
+            "tenant_id": state.get("tenant_id")
         })
 
         success = result.get("status") == "success"

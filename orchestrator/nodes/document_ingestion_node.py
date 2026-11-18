@@ -1,4 +1,5 @@
 from orchestrator.state import GraphState
+from services.document_ownership import DocumentOwner
 from services.rag_service import rag_service
 from utils.logger import logger
 
@@ -38,6 +39,20 @@ async def document_ingestion_node(state: GraphState) -> dict:
             }]
         }
 
+    tenant_id = state.get("tenant_id")
+
+    if not tenant_id:
+        logger.error("[DocumentIngestionNode] Refusing to ingest a document without an owner")
+        return {
+            "executed_nodes": {NODE_NAME},
+            "errors": ["Document ingestion requires an owner"],
+            "execution_trace": [{
+                "node": NODE_NAME,
+                "status": "failed",
+                "reason": "missing_tenant"
+            }]
+        }
+
     if state.get("document_id"):
         return {
             "executed_nodes": {NODE_NAME},
@@ -56,7 +71,8 @@ async def document_ingestion_node(state: GraphState) -> dict:
 
         document_id = await rag_service.ingest_document(
             storage_url=storage_url,
-            filename=filename or "uploaded_document"
+            filename=filename or "uploaded_document",
+            owner=DocumentOwner(tenant_id=tenant_id, matter_id=state.get("owner_matter_id"))
         )
 
         if not document_id:

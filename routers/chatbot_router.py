@@ -4,6 +4,7 @@ from typing import List, Optional
 
 from agents.general_chat_agent import GeneralChatAgent
 from utils.logger import logger
+from utils.tracing import run_config
 
 router = APIRouter()
 
@@ -56,7 +57,8 @@ async def handle_general_chat(request: ChatRequest):
         result = await general_chat_agent.run({
             "query": request.prompt,
             "history": request.history,
-            "previous_summary": request.summary
+            "previous_summary": request.summary,
+            "config": run_config(run_name="legacy_chat", tags=["legacy_chat"])
         })
 
         return ChatResponse(

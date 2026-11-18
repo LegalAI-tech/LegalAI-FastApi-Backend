@@ -15,7 +15,7 @@ def _initialize_langdetect():
         return _langdetect_available
     
     try:
-        import langdetect
+        import langdetect  # noqa: F401  (availability check)
         from langdetect import detect, detect_langs, LangDetectException
         _langdetect = {
             'detect': detect,

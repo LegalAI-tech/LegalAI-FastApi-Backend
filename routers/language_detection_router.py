@@ -63,7 +63,7 @@ async def detect_language(req: DetectLanguageRequest):
             output_method=output.get("output_method")
         )
 
-    except Exception as e:
+    except Exception:
 
         logger.error("Language detection route failure", exc_info=True)
 

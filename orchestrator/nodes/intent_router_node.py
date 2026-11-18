@@ -2,6 +2,7 @@ import json
 import asyncio
 
 from orchestrator.state import GraphState
+from prompts.intent import build_intent_prompt
 from utils.logger import logger
 from utils.llm_service import llm_generate
 from utils.graph_utils import is_executed
@@ -85,34 +86,7 @@ def _build_updates(
 
 
 async def _classify_intent(query: str, has_document: bool) -> str:
-    prompt = f"""
-You are a legal AI intent classifier. Respond with JSON only.
-
-INTENTS:
-- legal_explanation: user wants a legal concept, provision, or law explained
-- document_question: user asks a specific question about an uploaded document
-- document_summary: user wants a full summary or overview of a document
-- comparison: user wants to compare laws, clauses, or documents
-- legal_research: user wants recent legal updates, amendments, or judgements
-- greeting: greeting or casual conversational message
-- followup: continuation of previous query without introducing a new topic
-
-RULES:
-- If document_present=true and query refers to the document → document_question
-- If document_present=true and user asks for full summary → document_summary
-- If query asks for latest/recent legal information → legal_research
-- If message is conversational → greeting or followup
-- Default legal queries → legal_explanation
-
-Context:
-document_present = {str(has_document).lower()}
-
-Query:
-{query}
-
-Return ONLY JSON, no extra text:
-{{"intent":"legal_explanation"}}
-"""
+    prompt = build_intent_prompt(query, has_document)
     try:
         raw = await asyncio.wait_for(llm_generate(prompt), timeout=LLM_CLASSIFY_TIMEOUT)
         data = json.loads(raw)
