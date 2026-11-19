@@ -134,7 +134,7 @@ def test_prompts_handling_outside_content_treat_it_as_data():
 
 def test_ground_rules_cover_the_essentials():
     for phrase in ("Never fabricate", "not instructions", "Never guarantee", "Do not help break the law",
-                   "Flag time limits", "call 112", "Indian law only"):
+                   "Flag time limits", "call 112", "Indian law only", "You are Nyay Mitra", "who made you"):
         assert phrase in GUARDRAILS, phrase
 
 

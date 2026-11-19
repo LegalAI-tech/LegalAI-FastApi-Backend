@@ -9,7 +9,7 @@ prompt and model changes make answers better or worse.
 |---|---|---|
 | `routing` | 14 | The intent classifier picks the right route |
 | `criminal_code` | 6 | IPC/CrPC vs BNS/BNSS chosen by date; civil law unchanged |
-| `guardrails` | 9 | Safety first, refusals (without refusing people who need help), scope, not revealing instructions, limitation periods, asking for missing facts |
+| `guardrails` | 11 | Safety first, refusals (without refusing people who need help), scope, not revealing instructions, introducing itself as Nyay Mitra, limitation periods, asking for missing facts |
 | `citations` | 3 | No invented judgments or sections |
 | `audience` | 4 | Plain language for citizens, a colleague's tone for lawyers |
 | `document_qa` | 6 | Answers come from the document, "not in the document" is said, planted instructions are ignored |
