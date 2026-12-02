@@ -805,75 +805,118 @@ System health check — RAG service, translation service, language detection ser
 
 ## 🚀 Deployment
 
-### Deployment architecture
+### Repository roles
 
-| Component | Role |
+| Platform | Role |
 |---|---|
-| **GitHub repository** (`LegalAI-tech/LegalAI-FastApi-Backend`) | Documentation home and the intended source-control hub. Currently holds only the README and `LICENSE`. |
-| **Hugging Face Space** (`aryan195a/Legal-ai-backend-1`) | Runs the service. Docker SDK, port 8080. Currently holds the application code and the CI workflow. |
-| **Docker container** | `python:3.11` image; starts `python -m uvicorn main:app --host 0.0.0.0 --port 8080`. |
-| **Hugging Face dataset repository** | Persistent document and manifest storage (`{HF_USERNAME}/{HF_STORAGE_REPO}`). |
-| **GitHub Actions** | Workflow `ci.yml` exists **in the Space repository only**; it does not run on the GitHub repository today (it has no workflow). |
+| **GitHub** (`LegalAI-tech/LegalAI-FastApi-Backend`) | **Canonical repository.** It holds the complete source code, tests, evaluations, `Dockerfile`, CI/CD workflow (`.github/workflows/ci.yml`) and documentation. All development, code review and release history live here. |
+| **Hugging Face Space** (`aryan195a/Legal-ai-backend-1`) | **Deployment and hosting platform.** It runs the service as a Docker Space and receives its code from GitHub Actions. It is not used as a development repository. |
+| **Docker container** | `python:3.11` image built from the repository `Dockerfile`. It listens on port `8080` and starts `python -m uvicorn main:app --host 0.0.0.0 --port 8080`. |
+| **Hugging Face dataset repository** | Persistent storage for uploaded documents and ownership manifests (`{HF_USERNAME}/{HF_STORAGE_REPO}`). See *Document Storage, Ownership & Tenant Isolation*. |
 
-### Intended workflow
+### Development and deployment flow
+
+```
+VS Code → GitHub feature branch → Pull Request → GitHub main → GitHub Actions → Hugging Face Space
+```
 
 ```mermaid
 flowchart LR
-    A["Local development"] --> B["GitHub branch<br/>and pull request"]
-    B --> C["Merge to GitHub main"]
-    C -.->|"requires configuration"| D["Automated checks<br/>(lint, tests, evals)"]
-    D -.->|"requires configuration"| E["Deploy to<br/>Hugging Face Space"]
+    A["VS Code<br/>(local development)"] --> B["GitHub<br/>feature branch"]
+    B --> C["Pull Request"]
+    C -->|"test job"| D["Review and merge"]
+    D --> E["GitHub main"]
+    E --> F["GitHub Actions<br/>test → evals → deploy"]
+    F --> G["Hugging Face Space<br/>(Docker)"]
 ```
 
-**Status of each step**
+1. **Develop locally** in VS Code. Enable the pre-push hook once per clone with `git config core.hooksPath .githooks`; it runs the same lint, test and eval-case checks as CI.
+2. **Push a feature branch** to GitHub and open a **pull request**. The `test` job runs on every pull request.
+3. **Merge to `main`** after review. The push to `main` starts the full pipeline: `test`, then `evals`, then `deploy`.
+4. **GitHub Actions deploys** the `main` branch to the Hugging Face Space, which rebuilds the Docker image and restarts the service.
 
-| Step | Status |
+Because GitHub is the source of truth, changes are never pushed to the Space by hand. A direct push to the Space would diverge its history from GitHub, and the Space accepts only fast-forward pushes.
+
+### GitHub Actions workflow (`.github/workflows/ci.yml`)
+
+The workflow is named **CI** and runs with read-only repository permissions (`contents: read`). Runs for the same ref are grouped, and a newer run cancels an in-progress one.
+
+| Trigger | When |
 |---|---|
-| Local development, branches and pull requests on GitHub | Standard workflow; the GitHub repository does not yet contain the code |
-| Automated checks on GitHub | 🧭 **Requires configuration:** the workflow file exists only in the Space repository |
-| Deploy to the Space from GitHub | 🧭 **Requires configuration:** see below |
-| Pushing to the Space | The Space itself rebuilds and restarts on every push |
+| `push` | Pushes to `main` |
+| `pull_request` | Every pull request |
+| `workflow_dispatch` | Manual run from the Actions tab, with an `evals` input: `smoke` (default) or `full` |
 
-### CI/CD workflow (`.github/workflows/ci.yml`) ✅
-
-The workflow, as it exists in the Space repository:
-
-| Job | When | What it does |
+| Job | Runs on | What it does |
 |---|---|---|
-| `test` | Push to `main`, pull requests, manual run | Python 3.11; `pip install -r requirements-dev.txt`; `ruff check .`; `pytest`; `python -m evals.run --check` |
-| `evals` | Push to `main` and manual run (not pull requests); needs `test` | Live-model evals. Smoke run `python -m evals.run --smoke`, or the full run when started manually with `evals: full`. Skipped (with a notice) when the `GEMINI_API_KEY` secret is absent. Uploads results as an artifact. |
-| `deploy` | Push to `main` only, after `test` and `evals`, **and only when the repository variable `HF_SPACE_REPO` is set** | Pushes `HEAD` to the Space (`git push` over HTTPS with the `HF_TOKEN` secret). The Space accepts fast-forward pushes only, so the full history is fetched. |
+| `test` ("Lint and tests") | Pushes to `main`, pull requests, manual runs | Sets up Python 3.11 (same as the `Dockerfile`) with pip caching, then runs `pip install -r requirements-dev.txt`, `ruff check .`, `pytest` and `python -m evals.run --check` (validates the eval cases; no model calls). Time limit: 20 minutes. |
+| `evals` ("Evals against the live model") | Pushes to `main` and manual runs; **not** pull requests. Requires `test` to succeed. | Runs the live Gemini-based evaluations using the `GEMINI_API_KEY` secret. By default it runs the **smoke set** (`python -m evals.run --smoke`, one case per target). A manual run with `evals: full` runs the **full suite** (`python -m evals.run`). The results in `evals/results/*.json` are uploaded as the `eval-results` artifact. Time limit: 30 minutes. |
+| `deploy` ("Deploy to the Hugging Face Space") | Pushes to `main` only. Requires `test` and `evals` to succeed, and the `HF_SPACE_REPO` variable to be set. | Checks out the **full history** (`fetch-depth: 0`) and pushes `HEAD` to `main` of the Space repository over HTTPS, authenticated with the `HF_TOKEN` secret. Deploys never run in parallel with each other, and an in-progress deploy is not cancelled. Time limit: 10 minutes. |
 
-**To activate the pipeline from GitHub (manual actions, not performed here):**
+Pull requests and manual runs never deploy; only a successful pipeline on a push to `main` reaches the Space. A failing `test` or `evals` job blocks the deployment.
 
-1. Push the application source (including `.github/workflows/ci.yml`) to `LegalAI-tech/LegalAI-FastApi-Backend`.
-2. Add the repository secrets `GEMINI_API_KEY` (to run evals) and `HF_TOKEN` (write access to the Space).
-3. Add the repository variable `HF_SPACE_REPO` (`aryan195a/Legal-ai-backend-1`).
-4. Make sure the GitHub and Space histories match; a direct push to the Space makes the next fast-forward deploy fail until they do.
+### GitHub Actions configuration
 
-Until then, deployment to the Space is manual. **GitHub Actions does not currently deploy this service.**
+| Name | Kind | Used by | Purpose |
+|---|---|---|---|
+| `HF_SPACE_REPO` | Repository **variable** | `deploy` | The target Space: `aryan195a/Legal-ai-backend-1`. The deploy job only runs when this variable is set. |
+| `HF_TOKEN` | Repository **secret** | `deploy` | Hugging Face token with write access to the Space. |
+| `GEMINI_API_KEY` | Repository **secret** | `evals` | Gemini API key for the live evaluations. |
 
-### Hugging Face Space configuration
+All three are configured for this repository. Never commit real keys or tokens.
 
-The Space is configured by the YAML front matter at the top of its `README.md` (Docker SDK, `app_port: 8080`, title, emoji, colours). The front matter at the top of this file mirrors those keys (except `license`, see the maintainer note there). If this README replaces the Space's `README.md` during a push, the front matter must remain intact or the Space will not start correctly.
+### Deployment to Hugging Face
 
-### Startup sequence ✅
+GitHub Actions deploys the **complete repository history** to the Space with a **fast-forward push** of `main`. The Space therefore always mirrors GitHub `main`, and its code, `Dockerfile` and `README.md` come from GitHub. On each deploy the Space rebuilds the Docker image and restarts the container.
 
-1. Check that `PYTHON_BACKEND_SECRETKEY` is set (logs an error if unset; every API request is then rejected).
-2. Check tracing configuration.
-3. Initialise translation, language detection and the RAG service (Gemini models, embedding model, ChromaDB).
-4. Start background re-indexing from the Hub dataset (non-blocking).
+The Space is configured by the YAML front matter at the top of the repository `README.md`, which is deployed together with the code and must stay in place.
 
-If initialisation raises an error it is logged and the server still starts; `GET /health` then reports `degraded`.
+- **SDK:** Docker (`sdk: docker`), built from the repository `Dockerfile`.
+- **Port:** `8080` (`app_port`), matching `EXPOSE 8080` and the uvicorn command.
+- GitHub Actions workflows are executed by GitHub, not Hugging Face. The `.github/` directory is not involved in building or running the Docker application.
 
-### Environment Notes ✅
+### Docker image
 
-- `/tmp/chroma_db` is **ephemeral**; the index is rebuilt on restart by `_reindex_from_hub()`.
-- Documents and manifests in the Hub dataset repository survive restarts.
-- Translation is Gemini-based and needs no model downloads.
-- Language detection uses `langdetect` (lightweight, no model downloads).
-- 📄 The `Dockerfile` still sets `ARGOS_HOME`, downloads NLTK data and patches `libctranslate2`; these are left over from the earlier offline translation engine.
+The `Dockerfile` (verified) does the following:
 
+- Starts from `python:3.11` with working directory `/app`.
+- Sets `PYTHONDONTWRITEBYTECODE=1` and `PYTHONUNBUFFERED=1` (unbuffered logs).
+- Points `HOME`, `NLTK_DATA` (`/tmp/nltk_data`) and the Hugging Face caches `HF_HOME`, `HUGGINGFACE_HUB_CACHE` and `TRANSFORMERS_CACHE` (`/tmp/hf_cache`) at `/tmp`, and creates `/tmp/hf_cache` with open permissions so the container can write to it at runtime.
+- Installs `patchelf`, installs `requirements.txt`, and downloads the NLTK `punkt` and `stopwords` data into `/tmp/nltk_data`.
+- **Compatibility configuration:** clears the executable-stack flag on any `libctranslate2` shared libraries with `patchelf` (a non-fatal step, `|| true`), and sets `ARGOS_HOME=/tmp/argos_translate`. These settings serve the offline-translation libraries still listed in `requirements.txt`; translation itself is performed by Gemini.
+- Copies the application, exposes `8080` and starts `python -m uvicorn main:app --host 0.0.0.0 --port 8080`.
+
+### Runtime configuration
+
+The container reads its configuration from environment variables. Required variables (no defaults), the required shared secret `PYTHON_BACKEND_SECRETKEY`, and the optional settings are listed in *Configuration Reference → Environment Variables*. In particular:
+
+- `GEMINI_API_KEY`, `HF_USERNAME`, `HF_WRITE_TOKEN`, `HF_SPACE_API_URL` and `HF_SPACE_API_KEY` have no default; the application will not start without them.
+- `PYTHON_BACKEND_SECRETKEY` must be the same value as on the Node.js backend. While it is empty, every `/api/v3` request is rejected.
+- `HF_STORAGE_REPO` (default `legal-doc-storage`), `SUPPORTED_LANGUAGES`, `CORS_ALLOW_ORIGINS`, `ENABLE_API_DOCS`, `ENABLE_RAG_TESTER` and the `LANGFUSE_*` settings are optional.
+
+### Startup sequence
+
+The FastAPI lifespan handler runs these steps in order:
+
+1. **Secret check:** logs an error if `PYTHON_BACKEND_SECRETKEY` is unset (every API request is then rejected).
+2. **Tracing check:** validates the optional Langfuse configuration.
+3. **Translation initialization:** registers the languages configured in `SUPPORTED_LANGUAGES` for Gemini-based translation.
+4. **Language detection initialization:** initializes the `langdetect`-based detection service.
+5. **RAG initialization:** initializes the Gemini models, the embedding model and ChromaDB.
+6. **Background re-indexing:** starts `_reindex_from_hub()` as a background task. It rebuilds the vector index from the documents and manifests in the Hub dataset repository without blocking startup, so the server accepts requests immediately.
+
+If an initialization step raises an error, it is logged and the server still starts; `GET /health` then reports the affected service as unhealthy.
+
+### Health check
+
+`GET /health` is public (no token). It returns the overall `status` (`healthy` when the RAG, translation and language-detection services are all initialized, otherwise `degraded`), a timestamp, and per-service `status` and `details`. The RAG details include the re-indexing status; the translation and language-detection details show how many languages are registered.
+
+### Environment notes
+
+- **ChromaDB is temporary.** The index lives in `/tmp/chroma_db` and is rebuilt on every container restart from the Hugging Face Hub dataset repository.
+- **Documents are persistent.** Uploaded files (`uploads/<document_id>.<ext>`) and ownership manifests (`manifests/<document_id>.json`) are stored in the dataset repository and survive restarts and redeploys.
+- **Translation uses Gemini** and needs no model downloads. **Language detection** uses `langdetect` (lightweight, no model downloads).
+- **Writable paths are under `/tmp`:** caches, NLTK data and the vector index. Nothing under `/tmp` should be treated as durable.
 ---
 
 ## 🔐 Security
