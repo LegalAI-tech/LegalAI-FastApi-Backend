@@ -1111,9 +1111,13 @@ python -m evals.run              # full eval run (needs GEMINI_API_KEY)
 
 ## 📄 License
 
-**Proprietary. All rights reserved.** The source code of this service is proprietary software of the Nyay Mitra project and may not be used, copied, modified or distributed without permission. This README does not grant any licence.
+**Proprietary — All Rights Reserved.**
 
-<!-- MAINTAINER: licence metadata elsewhere (the repository LICENSE file, the Space's README front matter, and the OpenAPI metadata in main.py) is managed separately and may not yet match the proprietary policy. See the review report, "Manual actions required". -->
+The source code and associated materials of Nyay Mitra are proprietary intellectual property of **Tejasvi Aryan**. No permission is granted to use, copy, modify, reproduce, or distribute this software without prior written authorization from the copyright owner.
+
+Third-party dependencies and components remain subject to their respective licenses.
+
+See the [`LICENSE`](LICENSE) file for the full licensing terms.
 
 ---
 
