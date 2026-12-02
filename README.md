@@ -6,7 +6,6 @@ emoji: ⚖️
 pinned: false
 sdk: docker
 title: Nyay Mitra Legal AI Backend
-# NOTE (maintainer): the Space's `license` key is intentionally not set here; see the review report (manual actions).
 ---
 
 <div align="center">
