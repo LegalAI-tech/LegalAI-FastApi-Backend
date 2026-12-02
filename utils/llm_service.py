@@ -13,10 +13,10 @@ async def llm_generate(prompt: str) -> str:
 
     response = await chat_llm.ainvoke(prompt)
 
-    if not response or not response.content:
+    # .text joins the text blocks; Gemini can return content as a list of blocks
+    content = response.text.strip() if response else ""
+    if not content:
         raise ValueError("LLM returned empty or null response")
-
-    content = response.content.strip()
 
     # Remove markdown fences only
     if "```" in content:
