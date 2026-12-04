@@ -1,3 +1,4 @@
+import asyncio
 import time
 
 from utils.logger import logger
@@ -59,7 +60,7 @@ class DocumentAnalysisAgent:
                 }
 
             # Fetch chunk count
-            chunk_count = rag_service.get_document_chunk_count(document_id, tenant_id)
+            chunk_count = await asyncio.to_thread(rag_service.get_document_chunk_count, document_id, tenant_id)
 
             # Handle empty document
             if chunk_count == 0:

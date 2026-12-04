@@ -37,7 +37,7 @@ from services.document_ownership import (
 )
 from utils.config import settings
 from utils.logger import logger
-from utils.storage import load_manifests, read_manifest_owner, write_manifest
+from utils.storage import is_deleted, remove_stored_document, load_manifests, read_manifest_owner, write_manifest
 
 
 class DocumentOwnershipConflict(Exception):
@@ -190,6 +190,8 @@ class RAGService:
             logger.warning(f"Chunk lookup for {document_id} without a tenant — denied")
             return 0
         try:
+            if is_deleted(document_id):
+                return 0
             results = self.chroma_collection.get(
                 where=tenant_where(tenant_id, document_id=document_id),
                 include=["metadatas"],
@@ -306,7 +308,7 @@ class RAGService:
         return trimmed + "\n...[Content trimmed for analysis]"
 
     async def _download_with_retry(
-        self, repo_id: str, filename: str, max_retries: int = 3
+        self, repo_id: str, filename: str, local_dir: str, max_retries: int = 3
     ) -> str:
         """Download file from HF Hub with retry logic."""
         for attempt in range(max_retries):
@@ -315,6 +317,7 @@ class RAGService:
                     hf_hub_download,
                     repo_id=repo_id,
                     filename=filename,
+                    local_dir=local_dir,
                     repo_type="dataset",
                     token=settings.HF_WRITE_TOKEN
                 )
@@ -400,16 +403,17 @@ class RAGService:
             async def _reindex_one(file_path_in_repo: str, filename: str, document_id: str):
                 try:
                     logger.info(f"Re-indexing: '{filename}'")
-                    local_file_path = await self._download_with_retry(
-                        repo_id, file_path_in_repo
-                    )
-                    owner, original_name = manifests.get(document_id, (None, None))
-                    await self._manual_ingest_file(
-                        local_file_path,
-                        original_name or filename,
-                        document_id=document_id,
-                        owner=owner,
-                    )
+                    with tempfile.TemporaryDirectory() as local_dir:
+                        local_file_path = await self._download_with_retry(
+                            repo_id, file_path_in_repo, local_dir
+                        )
+                        owner, original_name = manifests.get(document_id, (None, None))
+                        await self._manual_ingest_file(
+                            local_file_path,
+                            original_name or filename,
+                            document_id=document_id,
+                            owner=owner,
+                        )
                 except Exception as e:
                     logger.error(f"Failed to reindex '{filename}': {e}", exc_info=True)
 
@@ -485,7 +489,7 @@ class RAGService:
 
         logger.info(f"Ingesting new document '{filename}' from storage URL (ID: {document_id})")
 
-        if self.get_document_chunk_count(document_id, owner.tenant_id) > 0:
+        if await asyncio.to_thread(self.get_document_chunk_count, document_id, owner.tenant_id) > 0:
             logger.info(f"Document {document_id} already indexed for this tenant")
             return document_id
 
@@ -557,7 +561,7 @@ class RAGService:
                 owner=owner,
             )
 
-            chunk_count = self.get_document_chunk_count(document_id, owner.tenant_id)
+            chunk_count = await asyncio.to_thread(self.get_document_chunk_count, document_id, owner.tenant_id)
             total_chars = sum(len(doc.get_content()) for doc in documents)
 
             logger.info("DEBUG: Post-ingestion verification:")
@@ -640,6 +644,8 @@ class RAGService:
         ids = [m["chunk_id"] for m in all_chunk_metas]
 
         logger.info("DEBUG: Inserting into ChromaDB...")
+        if await asyncio.to_thread(is_deleted, document_id):
+            raise ValueError("Document was deleted during indexing")
         self.chroma_collection.add(
             documents=all_chunks,
             metadatas=all_chunk_metas,
@@ -647,6 +653,9 @@ class RAGService:
             embeddings=embeddings
         )
 
+        if await asyncio.to_thread(is_deleted, document_id):
+            self.chroma_collection.delete(where={"document_id": document_id})
+            raise ValueError("Document was deleted during indexing")
         logger.info(
             f"Ingestion completed for '{filename}': "
             f"{len(ids)} chunks (ID: {document_id}, "
@@ -654,6 +663,18 @@ class RAGService:
         )
 
         return document_id
+
+    async def delete_document(self, document_id: str, owner: DocumentOwner) -> None:
+        rows = self.chroma_collection.get(where={"document_id": document_id}, include=["metadatas"])
+        for meta in rows["metadatas"]:
+            if meta.get("tenant_id") != owner.tenant_id or meta.get("matter_id") != owner.matter_id:
+                raise PermissionError("Document requires ownership reconciliation")
+        await asyncio.to_thread(remove_stored_document, document_id, owner)
+        self.chroma_collection.delete(where={"document_id": document_id})
+        prefix = f"{owner.tenant_id}:{document_id}:"
+        for key in list(self._analysis_cache):
+            if key.startswith(prefix):
+                del self._analysis_cache[key]
 
     async def assign_owner(
         self,
@@ -768,7 +789,7 @@ class RAGService:
 
             # Access check: retrieval below filters by document_id alone, which
             # is safe only because every chunk of a document has one owner.
-            chunk_count = self.get_document_chunk_count(document_id, tenant_id)
+            chunk_count = await asyncio.to_thread(self.get_document_chunk_count, document_id, tenant_id)
 
             logger.info(
                 f"RAGService.answer_query | doc={document_id} | "
@@ -984,7 +1005,7 @@ class RAGService:
 
             # Access check comes before the cache, so a cached analysis is
             # never returned to another tenant.
-            chunk_count = self.get_document_chunk_count(document_id, tenant_id)
+            chunk_count = await asyncio.to_thread(self.get_document_chunk_count, document_id, tenant_id)
             logger.info(
                 f"RAGService.get_suggestions | doc={document_id} | "
                 f"chunks={chunk_count} | mode={analysis_mode}"
