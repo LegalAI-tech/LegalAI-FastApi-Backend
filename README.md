@@ -34,7 +34,7 @@ title: Nyay Mitra Legal AI Backend
 
 ## Overview
 
-**Nyay Mitra** is a full-stack, production-grade legal AI platform built for the Indian legal system, live at [legalai.software](https://legalai.software). It uses a **LangGraph-based agentic execution pipeline** that replaces traditional single-LLM chatbot patterns with a controlled, parallel, role-aware multi-agent reasoning system.
+**Nyay Mitra** is a full-stack, production-grade legal AI platform built for the Indian legal system, live at [légalai.software](https://www.légalai.software). It uses a **LangGraph-based agentic execution pipeline** that replaces traditional single-LLM chatbot patterns with a controlled, parallel, role-aware multi-agent reasoning system.
 
 Unlike conventional chatbots, Nyay Mitra:
 - Routes queries through a **deterministic + semantic intent classification** system
@@ -55,7 +55,7 @@ This repository is the **AI reasoning layer** of the platform. It provides agent
 |---|---|
 | **GitHub** [`LegalAI-tech/LegalAI-FastApi-Backend`](https://github.com/LegalAI-tech/LegalAI-FastApi-Backend) | Canonical repository: source code, tests, evaluations, `Dockerfile`, CI/CD workflow and documentation. |
 | **Hugging Face Space** [`aryan195a/Legal-ai-backend-1`](https://huggingface.co/spaces/aryan195a/Legal-ai-backend-1) | Deployment and hosting platform (Docker Space). Receives deployments from GitHub Actions. |
-| **Hugging Face dataset repository** | Durable storage for uploaded documents and ownership manifests. |
+| **Hugging Face dataset repository** [`aryan195a/legal-doc-storage`](https://huggingface.co/datasets/aryan195a/legal-doc-storage) | Durable storage for uploaded documents and ownership manifests. |
 | **Node.js backend** [`LegalAI-tech/LegalAI_Node_Backend`](https://github.com/LegalAI-tech/LegalAI_Node_Backend) | Separate repository: authentication, users, matters, conversations, the database, and the signed service token used to call this service. See *Node.js Integration*. |
 
 ---
@@ -868,7 +868,7 @@ Mounted under `/api/v3/rag-test` only when `ENABLE_RAG_TESTER=true`: `POST /uplo
 | **GitHub** (`LegalAI-tech/LegalAI-FastApi-Backend`) | **Canonical repository.** It holds the complete source code, tests, evaluations, `Dockerfile`, CI/CD workflow (`.github/workflows/ci.yml`) and documentation. All development, code review and release history live here. |
 | **Hugging Face Space** (`aryan195a/Legal-ai-backend-1`) | **Deployment and hosting platform.** It runs the service as a Docker Space and receives its code from GitHub Actions. It is not used as a development repository. |
 | **Docker container** | `python:3.11` image built from the repository `Dockerfile`. It listens on port `8080` and starts `python -m uvicorn main:app --host 0.0.0.0 --port 8080`. |
-| **Hugging Face dataset repository** | Persistent storage for uploaded documents and ownership manifests (`{HF_USERNAME}/{HF_STORAGE_REPO}`). See *Document Storage, Ownership & Tenant Isolation*. |
+| **Hugging Face dataset repository** | Persistent storage for uploaded documents and ownership manifests (`aryan195a/legal-doc-storage`). See *Document Storage, Ownership & Tenant Isolation*. |
 
 ### Development and deployment flow
 
