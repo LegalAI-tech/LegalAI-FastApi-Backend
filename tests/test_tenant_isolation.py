@@ -1,4 +1,7 @@
 import asyncio
+from unittest.mock import patch
+
+import pytest
 
 from tests._stubs import FakeCollection  # must come before importing rag_service
 
@@ -18,6 +21,12 @@ from utils.storage import storage_path
 STORAGE_URL = "https://huggingface.co/datasets/acme/legal-doc-storage/resolve/main/uploads/doc-a.pdf"
 LAWYER_A = "lawyer:A"
 LAWYER_B = "lawyer:B"
+
+
+@pytest.fixture(autouse=True)
+def _isolated_hub():
+    with patch.object(rag_module, "is_deleted", return_value=False):
+        yield
 
 
 def _chunks(document_id, count=3, **owner_meta):

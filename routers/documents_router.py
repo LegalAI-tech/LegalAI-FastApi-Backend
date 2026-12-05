@@ -1,11 +1,12 @@
 from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from services.document_ownership import DocumentOwner, is_valid_document_id
 from services.rag_service import DocumentOwnershipConflict, rag_service
 from utils.logger import logger
+from utils.auth import ServiceCaller, require_internal_auth
 
 router = APIRouter(prefix="/documents")
 
@@ -89,3 +90,17 @@ async def assign_document_owners(req: AssignOwnersRequest):
             ))
 
     return results
+
+@router.delete("/{document_id}")
+async def delete_document(document_id: str, caller: ServiceCaller = Depends(require_internal_auth)):
+    if not is_valid_document_id(document_id):
+        raise HTTPException(status_code=400, detail="Invalid document ID")
+    if caller.user_role != "LAWYER" or not caller.tenant_id or not caller.matter_id:
+        raise HTTPException(status_code=403, detail="A matter-scoped lawyer token is required")
+    if not rag_service.initialized:
+        raise HTTPException(status_code=503, detail="Document storage unavailable")
+    try:
+        await rag_service.delete_document(document_id, DocumentOwner(caller.tenant_id, caller.matter_id))
+    except PermissionError:
+        raise HTTPException(status_code=409, detail="Document ownership requires reconciliation")
+    return {"deleted": True}

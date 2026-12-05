@@ -179,7 +179,7 @@ async def upload_and_chat(
         # Step 1 — Upload file and its ownership manifest to storage
         storage_url = await upload_to_hf_hub(
             file,
-            DocumentOwner(tenant_id=tenant_id, matter_id=caller.matter_id)
+            DocumentOwner(tenant_id=tenant_id, matter_id=caller.matter_id), caller.upload_id
         )
 
         if not storage_url:
@@ -257,4 +257,3 @@ async def upload_and_chat(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Upload and chat failed."
         )
- 

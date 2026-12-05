@@ -2,7 +2,7 @@ from typing import Optional
 
 import jwt
 from fastapi import HTTPException, Request, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from utils.config import settings
 from utils.logger import logger
@@ -25,6 +25,7 @@ class ServiceCaller(BaseModel):
     tenant_id / matter_id are optional until Node sends them per request.
     """
 
+    upload_id: Optional[str] = Field(default=None, exclude=True)
     subject: str
     user_role: Optional[str] = None
     tenant_id: Optional[str] = None
@@ -92,6 +93,7 @@ async def require_internal_auth(request: Request) -> ServiceCaller:
 
     caller = ServiceCaller(
         subject=claims["sub"],
+        upload_id=claims.get("upload"),
         user_role=claims.get("role"),
         tenant_id=claims.get("tenant"),
         matter_id=claims.get("matter"),
